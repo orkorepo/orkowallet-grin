@@ -37,6 +37,12 @@ pub struct NodeSettings {
     pub only_these_peers: bool,
     /// Keep full history (much more disk).
     pub archive: bool,
+    /// Light mode for small computers: far fewer peers (grin allows 128 incoming by default), so less
+    /// memory, CPU and bandwidth while syncing, and a quicker stop.
+    pub light: bool,
+    /// Share the node: its Foreign API (what wallets use) listens on every network interface so other
+    /// people's wallets can use it. The Owner API then needs a secret (`<dir>/.api_secret`).
+    pub public: bool,
 }
 
 impl NodeSettings {
@@ -120,10 +126,13 @@ pub struct IntegratedNode {
     shared: Arc<RwLock<Shared>>,
     stop: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Folder the user chose for the chain data instead of `settings.dir` (desktop setting).
+    dir_override: RwLock<Option<PathBuf>>,
+    note: RwLock<String>,
     pub settings: NodeSettings,
 }
 
-fn set_globals(network: Network) {
+pub(crate) fn set_globals(network: Network) {
     let chain = network.chain();
     if !global::GLOBAL_CHAIN_TYPE.is_init() {
         global::init_global_chain_type(chain);
@@ -137,7 +146,7 @@ fn set_globals(network: Network) {
     }
 }
 
-fn server_config(s: &NodeSettings) -> Result<ServerConfig> {
+pub(crate) fn server_config(s: &NodeSettings, dir: &std::path::Path) -> Result<ServerConfig> {
     let chain = s.network.chain();
     let mut gc = grin_config::GlobalConfig::for_chain(&chain);
     let mut c = gc
@@ -146,17 +155,33 @@ fn server_config(s: &NodeSettings) -> Result<ServerConfig> {
         .ok_or_else(|| anyhow!("no default node config"))?
         .server;
     c.chain_type = chain;
-    c.db_root = s.dir.join("chain_data").to_string_lossy().into_owned();
+    c.db_root = dir.join("chain_data").to_string_lossy().into_owned();
     c.api_http_addr = format!("127.0.0.1:{}", s.api_port);
     // Local-only API: the wallet in this process is the only client.
     c.api_secret_path = None;
     c.foreign_api_secret_path = None;
+    if s.public {
+        c.api_http_addr = format!("0.0.0.0:{}", s.api_port);
+        let secret = dir.join(".api_secret");
+        if !secret.exists() {
+            std::fs::create_dir_all(dir)?;
+            let mut b = [0u8; 24];
+            getrandom_fill(&mut b);
+            std::fs::write(&secret, b.iter().map(|x| format!("{x:02x}")).collect::<String>())?;
+        }
+        c.api_secret_path = Some(secret.to_string_lossy().into_owned());
+    }
     c.archive_mode = Some(s.archive);
     c.run_tui = Some(false);
     c.run_test_miner = Some(false);
     c.stratum_mining_config = None;
     c.skip_sync_wait = Some(false);
     c.p2p_config.port = s.p2p_port;
+    if s.light {
+        c.p2p_config.peer_max_inbound_count = Some(8);
+        c.p2p_config.peer_max_outbound_count = Some(4);
+        c.p2p_config.peer_min_preferred_outbound_count = Some(4);
+    }
     let peers: Vec<PeerAddr> = s
         .peers
         .iter()
@@ -173,14 +198,43 @@ fn server_config(s: &NodeSettings) -> Result<ServerConfig> {
     Ok(c)
 }
 
+/// Random bytes for the API secret (the OS generator through the uuid crate, already a dependency).
+fn getrandom_fill(b: &mut [u8]) {
+    for chunk in b.chunks_mut(16) {
+        let u = uuid::Uuid::new_v4();
+        chunk.copy_from_slice(&u.as_bytes()[..chunk.len()]);
+    }
+}
+
 impl IntegratedNode {
     pub fn new(settings: NodeSettings) -> Self {
         IntegratedNode {
             shared: Arc::new(RwLock::new(Shared { state: "stopped".into(), ..Default::default() })),
             stop: Arc::new(AtomicBool::new(false)),
             thread: Mutex::new(None),
+            dir_override: RwLock::new(None),
+            note: RwLock::new(String::new()),
             settings,
         }
+    }
+
+    /// The folder that holds (or will hold) `chain_data`.
+    pub fn dir(&self) -> PathBuf {
+        self.dir_override.read().unwrap().clone().unwrap_or_else(|| self.settings.dir.clone())
+    }
+
+    /// Keep the chain data somewhere else (None = the default folder). Only while the node is stopped.
+    pub fn set_dir(&self, dir: Option<PathBuf>) -> Result<()> {
+        if self.is_running() {
+            bail!("node is running");
+        }
+        *self.dir_override.write().unwrap() = dir;
+        Ok(())
+    }
+
+    /// True when the folder already holds chain data (a normal sync then continues from there).
+    pub fn has_chain_data(&self) -> bool {
+        std::fs::read_dir(self.dir().join("chain_data")).map(|mut d| d.next().is_some()).unwrap_or(false)
     }
 
     pub fn is_running(&self) -> bool {
@@ -195,8 +249,11 @@ impl IntegratedNode {
         if let Some(t) = self.thread.lock().unwrap().take() {
             let _ = t.join();
         }
+        self.note.write().unwrap().clear();
         set_globals(self.settings.network);
-        let config = server_config(&self.settings)?;
+        grin_p2p::msg::set_user_agent_suffix(&format!("Orko {}", env!("CARGO_PKG_VERSION")));
+        let dir = self.dir();
+        let config = server_config(&self.settings, &dir)?;
         if std::net::TcpListener::bind(&config.api_http_addr).is_err() {
             bail!(
                 "{} portu kullanımda: bu bilgisayarda başka bir Grin node'u çalışıyor olabilir",
@@ -210,7 +267,7 @@ impl IntegratedNode {
         if !global::GLOBAL_FUTURE_TIME_LIMIT.is_init() {
             global::init_global_future_time_limit(config.future_time_limit);
         }
-        std::fs::create_dir_all(&self.settings.dir)?;
+        std::fs::create_dir_all(&dir)?;
         self.stop.store(false, Ordering::SeqCst);
         {
             let mut sh = self.shared.write().unwrap();
@@ -243,6 +300,17 @@ impl IntegratedNode {
         })?;
         *self.thread.lock().unwrap() = Some(t);
         Ok(())
+    }
+
+    /// Stop because of a problem (e.g. the disk is nearly full); the reason stays readable in `note()`.
+    pub fn stop_with_note(&self, note: &str) {
+        *self.note.write().unwrap() = note.to_string();
+        self.stop(false);
+    }
+
+    /// Why the node was stopped by the app itself (empty when the user stopped it or it runs).
+    pub fn note(&self) -> String {
+        self.note.read().unwrap().clone()
     }
 
     /// Ask the node to stop; with `wait` blocks until the chain is closed.

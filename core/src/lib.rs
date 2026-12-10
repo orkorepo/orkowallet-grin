@@ -12,6 +12,8 @@
 pub mod diag;
 pub mod fastsync;
 pub mod node;
+#[cfg(test)]
+mod e2e_tests;
 pub mod pool;
 pub mod remote;
 pub mod tor;
@@ -35,7 +37,7 @@ use grin_wallet_config::{TorConfig, WalletConfig, WALLET_CONFIG_FILE_NAME};
 use grin_wallet_impls::{DefaultLCProvider, DefaultWalletImpl};
 use grin_wallet_libwallet::api_impl::types::update_tx_slate_state;
 use grin_wallet_libwallet::{
-    InitTxArgs, Slate, SlateVersion, SlatepackAddress, VersionedSlate,
+    InitTxArgs, IssueInvoiceTxArgs, Slate, SlateVersion, SlatepackAddress, VersionedSlate,
     WalletInfo, WalletInst,
 };
 use grin_wallet_util::OnionV3Address;
@@ -826,6 +828,65 @@ impl Wallet {
         Ok((total.saturating_sub(fee), total, fee))
     }
 
+    /// The network fee a payment of `amount` would cost now (nothing is locked or sent).
+    pub fn estimate_fee(&self, amount: u64, min_confirmations: u64, opts: &SendOptions) -> Result<u64> {
+        let args = InitTxArgs {
+            src_acct_name: None,
+            amount,
+            minimum_confirmations: min_confirmations,
+            max_outputs: 500,
+            num_change_outputs: opts.change_outputs.clamp(1, 8) as u32,
+            selection_strategy_is_use_all: opts.use_all || opts.amount_includes_fee,
+            amount_includes_fee: Some(opts.amount_includes_fee),
+            estimate_only: Some(true),
+            ..Default::default()
+        };
+        Ok(self.owner.init_send_tx(self.mask(), args)?.fee_fields.fee())
+    }
+
+    /// Check a payment proof someone gave us (JSON, as `payment_proof` writes it): the kernel must be on
+    /// the chain and both signatures valid, otherwise an error. Returns (amount, sender, recipient,
+    /// we are the sender, we are the recipient).
+    pub fn verify_proof(&self, json: &str) -> Result<(u64, String, String, bool, bool)> {
+        if json.len() > 100_000 {
+            bail!("the proof is too large");
+        }
+        let proof: grin_wallet_libwallet::PaymentProof =
+            serde_json::from_str(json.trim()).context("this is not a payment proof")?;
+        let (sent, received) = self.owner.verify_payment_proof(self.mask(), &proof)?;
+        Ok((proof.amount, proof.sender_address.to_string(), proof.recipient_address.to_string(), sent, received))
+    }
+
+    /// The wallet's view key ("rewind hash"): with it anyone can see this wallet's outputs and balance,
+    /// but cannot spend. Show it only after the password.
+    pub fn view_key(&self) -> Result<String> {
+        Ok(self.owner.get_rewind_hash(self.mask())?)
+    }
+
+    /// Read-only scan of the chain for another wallet's view key: its unspent outputs and total.
+    /// Slow (it reads the whole UTXO set from the node).
+    pub fn view_scan(&self, view_key: &str, start_height: Option<u64>) -> Result<(u64, Vec<(String, u64, u64, bool)>)> {
+        let k = view_key.trim();
+        if k.len() != 64 || !k.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!("not a view key");
+        }
+        let v = self.owner.scan_rewind_hash(k.to_ascii_lowercase(), start_height)?;
+        let outs = v.output_result.into_iter().map(|o| (o.commit, o.value, o.height, o.is_coinbase)).collect();
+        Ok((v.total_balance, outs))
+    }
+
+    /// The wallet's outputs (coins): (commitment, value, height, status, coinbase, lock height, tx id).
+    pub fn outputs(&self, include_spent: bool) -> Result<Vec<(String, u64, u64, String, bool, u64, Option<u32>)>> {
+        let (_, list) = self.owner.retrieve_outputs(self.mask(), include_spent, false, None)?;
+        Ok(list
+            .into_iter()
+            .map(|m| {
+                let o = m.output;
+                (m.commit.0.to_vec().iter().map(|b| format!("{b:02x}")).collect(), o.value, o.height, format!("{:?}", o.status), o.is_coinbase, o.lock_height, o.tx_log_entry)
+            })
+            .collect())
+    }
+
     /// Hand a locked payment to the recipient over Tor, finalize it and post it to the chain.
     pub fn retry_send(&self, p: &PendingSend, reach_secs: u64) -> Result<()> {
         let s = self.deliver(&p.slate, &p.dest, false, Duration::from_secs(reach_secs))?;
@@ -868,11 +929,62 @@ impl Wallet {
                 self.owner.post_tx(self.mask(), &fin, false)?;
                 Ok((ProcessOutcome::Finalized { tx_slate_id: fin.id.to_string() }, None))
             }
-            SlateState::Invoice1 | SlateState::Invoice2 => {
-                bail!("invoices are not supported yet")
+            SlateState::Invoice1 => bail!("this is a payment request; open it to see the amount and pay it"),
+            SlateState::Invoice2 => {
+                // The payer signed our payment request: finish it and post it.
+                let foreign = Foreign::new(self.inst.clone(), self.settings.config_path(), self.mask.clone(), None, false);
+                let fin = foreign.finalize_tx(&slate, false)?;
+                self.owner.post_tx(self.mask(), &fin, false)?;
+                Ok((ProcessOutcome::Finalized { tx_slate_id: fin.id.to_string() }, None))
             }
             _ => bail!("this Slatepack is already finished"),
         }
+    }
+
+    /// Ask someone for `amount` nanogrin (Grin's invoice flow): returns the request as a Slatepack text.
+    /// The payer signs it and returns it; `process_slatepack` then finishes and posts the payment.
+    pub fn issue_invoice(&self, amount: u64) -> Result<(String, String)> {
+        if amount == 0 {
+            bail!("the amount must be more than zero");
+        }
+        let args = IssueInvoiceTxArgs { amount, ..Default::default() };
+        let slate = self.owner.issue_invoice_tx(self.mask(), args)?;
+        let message = self.owner.create_slatepack_message(self.mask(), &slate, Some(0), vec![])?;
+        Ok((slate.id.to_string(), message))
+    }
+
+    /// A payment request (invoice) Slatepack: its amount and the requester's address, without paying it.
+    pub fn read_invoice(&self, text: &str) -> Result<Option<(u64, Option<String>)>> {
+        let (slate, sender) = self.read_slatepack(text)?;
+        if slate.state != SlateState::Invoice1 {
+            return Ok(None);
+        }
+        Ok(Some((slate.amount, sender.map(|a| a.to_string()))))
+    }
+
+    /// Pay a payment request: our inputs and signature are added and the funds are locked. Returns the
+    /// Slatepack text to hand back to the requester (encrypted to them when they gave their address).
+    pub fn pay_invoice(&self, text: &str, min_confirmations: u64, opts: &SendOptions) -> Result<(String, String)> {
+        let (slate, sender) = self.read_slatepack(text)?;
+        if slate.state != SlateState::Invoice1 {
+            bail!("this Slatepack is not a payment request");
+        }
+        let _ = self.balance_with(min_confirmations, true);
+        let args = InitTxArgs {
+            src_acct_name: None,
+            amount: slate.amount,
+            minimum_confirmations: min_confirmations,
+            max_outputs: 500,
+            num_change_outputs: opts.change_outputs.clamp(1, 8) as u32,
+            selection_strategy_is_use_all: opts.use_all,
+            ttl_blocks: opts.ttl_blocks,
+            ..Default::default()
+        };
+        let signed = self.owner.process_invoice_tx(self.mask(), &slate, args)?;
+        self.owner.tx_lock_outputs(self.mask(), &signed)?;
+        let recipients = sender.into_iter().collect();
+        let message = self.owner.create_slatepack_message(self.mask(), &signed, Some(0), recipients)?;
+        Ok((signed.id.to_string(), message))
     }
 
     fn receive(&self, slate: Slate, sender: Option<SlatepackAddress>) -> Result<(ReceiveOutcome, Option<PendingReturn>)> {

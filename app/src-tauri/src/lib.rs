@@ -53,11 +53,17 @@ struct NodeCfg {
     /// Only connect to `peers` (no DNS seeds). For private test networks.
     only_peers: bool,
     archive: bool,
+    /// Fewer peers: less memory, CPU and bandwidth on small computers.
+    light: bool,
+    /// Share the node with other people's wallets (Foreign API on all interfaces).
+    public: bool,
+    /// Folder chosen for the chain data (empty = inside the app folder). The network name is added below it.
+    dir: String,
 }
 
 impl Default for NodeCfg {
     fn default() -> Self {
-        NodeCfg { autostart: false, peers: String::new(), only_peers: false, archive: false }
+        NodeCfg { autostart: false, peers: String::new(), only_peers: false, archive: false, light: false, public: false, dir: String::new() }
     }
 }
 
@@ -129,6 +135,23 @@ struct AppSettings {
     /// "Slatepack only": the wallet uses no Tor at all (no onion address online, payments go and come
     /// as Slatepack texts). The node connection is not affected.
     tor_off: bool,
+    /// Show the balance also in "btc" or "usdt" (mainnet only); "off" by default: the price is fetched
+    /// from Orkoswap's public ticker, so turning it on means a request to that server now and then.
+    price: String,
+    /// Named addresses per network ("mainnet" -> list).
+    contacts: BTreeMap<String, Vec<Contact>>,
+    /// Wallets whose recovery phrase was checked (created here) or typed in (restored): no backup reminder.
+    backup_ok: Vec<String>,
+    /// Ask GitHub at start whether a newer release exists (off by default: it is a request to GitHub).
+    update_check: bool,
+    /// `grin:` links open this app (Windows: registered for the current user).
+    grin_links: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Contact {
+    name: String,
+    address: String,
 }
 
 impl Default for AppSettings {
@@ -154,6 +177,11 @@ impl Default for AppSettings {
             last_wallet: BTreeMap::new(),
             pending_delete: Vec::new(),
             tor_off: false,
+            price: "off".into(),
+            contacts: BTreeMap::new(),
+            backup_ok: Vec::new(),
+            update_check: false,
+            grin_links: false,
         }
     }
 }
@@ -511,12 +539,18 @@ fn status(state: St<'_>) -> Status {
 
 /// Theme, language, auto lock, integrated-node options. Network, Tor and node list have their own commands.
 #[tauri::command]
-fn save_settings(state: St<'_>, theme: String, palette: Option<String>, notify_payments: Option<bool>, notify_tor: Option<bool>, close_to_tray: Option<bool>, close_ask: Option<bool>, language: String, auto_lock_minutes: u32, node: serde_json::Value, send: serde_json::Value) -> Result<(), String> {
+fn save_settings(state: St<'_>, theme: String, palette: Option<String>, price: Option<String>, update_check: Option<bool>, notify_payments: Option<bool>, notify_tor: Option<bool>, close_to_tray: Option<bool>, close_ask: Option<bool>, language: String, auto_lock_minutes: u32, node: serde_json::Value, send: serde_json::Value) -> Result<(), String> {
     {
         let mut s = state.settings.lock().unwrap();
         s.theme = theme;
         if let Some(p) = palette {
             s.palette = if p == "orko" { "orko".into() } else { "grin".into() };
+        }
+        if let Some(b) = update_check {
+            s.update_check = b;
+        }
+        if let Some(p) = price {
+            s.price = if ["btc", "usdt"].contains(&p.as_str()) { p } else { "off".into() };
         }
         if let Some(b) = notify_payments {
             s.notify_payments = b;
@@ -532,7 +566,8 @@ fn save_settings(state: St<'_>, theme: String, palette: Option<String>, notify_p
         }
         s.language = if ["auto", "tr", "en", "de", "fr", "ru", "zh"].contains(&language.as_str()) { language } else { "auto".into() };
         s.auto_lock_minutes = auto_lock_minutes.min(24 * 60);
-        if let Ok(n) = serde_json::from_value::<NodeCfg>(node) {
+        if let Ok(mut n) = serde_json::from_value::<NodeCfg>(node) {
+            n.dir = std::mem::take(&mut s.node.dir); // set only by node_set_dir
             s.node = n;
         }
         if let Ok(mut v) = serde_json::from_value::<SendCfg>(send) {
@@ -798,6 +833,9 @@ async fn wallet_restore(state: St<'_>, name: String, password: String, words: St
         discard(&state, &id);
         e
     })?;
+    // The phrase was just typed in: it is backed up, no reminder.
+    state.settings.lock().unwrap().backup_ok.push(id.clone());
+    let _ = state.save_settings();
     if let Some(start) = scan_start(&state, &since) {
         start_scan(state.inner(), start, false)?;
     }
@@ -2076,6 +2114,8 @@ struct NodeDto {
     view: Option<NodeView>,
     integrated_state: String,
     autostart: bool,
+    /// Why the app stopped the built-in node itself (e.g. disk nearly full).
+    note: String,
 }
 
 #[tauri::command]
@@ -2092,6 +2132,7 @@ fn node_view(state: St<'_>) -> NodeDto {
             integrated_state: iv.state.clone(),
             view: Some(iv),
             autostart,
+            note: state.node.note(),
         };
     }
     let r = state.remote.lock().unwrap().clone();
@@ -2104,6 +2145,7 @@ fn node_view(state: St<'_>) -> NodeDto {
         view: r.view,
         integrated_state: iv.state,
         autostart,
+        note: state.node.note(),
     }
 }
 
@@ -2113,19 +2155,847 @@ fn grin_version() -> &'static str {
 
 #[tauri::command]
 async fn node_start(state: St<'_>) -> Result<(), String> {
+    if MOVE.lock().unwrap().active {
+        return Err("Zincir verisi taşınıyor; bitince başlat.".into());
+    }
+    if let Some(gb) = free_gb_for(&state.node.dir()) {
+        if gb < LOW_DISK_GB {
+            return Err(format!("Diskte çok az yer kaldı ({gb:.1} GB). Yer aç ya da node için başka bir klasör seç."));
+        }
+    }
     let n = state.node.clone();
     blocking(move || n.start()).await
 }
 
-/// Fast sync (opt-in): download a recent pruned snapshot and start the built-in node from it.
-/// Only while the node is stopped; on any failure the existing chain data stays as it was.
+// ------------------------------------------------------------------ disk space guard
+
+/// Below this the node is not started, and a running one is stopped cleanly.
+const LOW_DISK_GB: f64 = 2.0;
+
+fn free_gb_for(dir: &Path) -> Option<f64> {
+    let mut probe = dir;
+    while !probe.exists() {
+        probe = probe.parent()?;
+    }
+    fs2::available_space(probe).ok().map(|b| b as f64 / 1e9)
+}
+
+// ------------------------------------------------------------------ send summary before sending
+
+#[derive(Serialize)]
+struct SendPreview {
+    amount: String,
+    fee: String,
+    total: String,
+}
+
+/// What a payment would cost, for the confirmation step (nothing is locked).
 #[tauri::command]
-fn fastsync_start(state: St<'_>) -> Result<(), String> {
-    if state.node.is_running() {
+async fn send_preview(state: St<'_>, amount: String, send_max: Option<bool>) -> Result<SendPreview, String> {
+    let o = state.open()?;
+    let cfg = state.settings.lock().unwrap().send.clone();
+    let min_conf = cfg.min_confirmations.clamp(1, 10);
+    let w = o.wallet.clone();
+    if send_max.unwrap_or(false) {
+        let (amt, total, fee) = blocking(move || w.max_sendable(min_conf, false)).await?;
+        return Ok(SendPreview { amount: amount_to_hr_string(amt, true), fee: amount_to_hr_string(fee, true), total: amount_to_hr_string(total, true) });
+    }
+    let a = amount_from_hr_string(amount.trim().replace(',', ".").as_str()).map_err(|_| "Tutar geçersiz.".to_string())?;
+    if a == 0 {
+        return Err("Tutar sıfırdan büyük olmalı.".into());
+    }
+    let opts = orko_grin_core::SendOptions {
+        change_outputs: cfg.change_outputs,
+        use_all: cfg.strategy == "all",
+        ..Default::default()
+    };
+    let fee = blocking(move || w.estimate_fee(a, min_conf, &opts)).await?;
+    Ok(SendPreview { amount: amount_to_hr_string(a, true), fee: amount_to_hr_string(fee, true), total: amount_to_hr_string(a + fee, true) })
+}
+
+// ------------------------------------------------------------------ payment proof check
+
+#[derive(Serialize)]
+struct ProofCheck {
+    amount: String,
+    sender: String,
+    recipient: String,
+    /// This wallet sent / received this payment.
+    mine_sent: bool,
+    mine_received: bool,
+}
+
+/// Check a payment proof: the kernel is on the chain and both signatures are valid (else an error).
+#[tauri::command]
+async fn verify_proof(state: St<'_>, proof: String) -> Result<ProofCheck, String> {
+    let w = state.wallet()?;
+    blocking(move || {
+        let (a, s, r, sent, recv) = w.verify_proof(&proof)?;
+        Ok(ProofCheck { amount: amount_to_hr_string(a, true), sender: s, recipient: r, mine_sent: sent, mine_received: recv })
+    })
+    .await
+}
+
+// ------------------------------------------------------------------ view key (watch-only)
+
+/// The view key of the open wallet, after the password (it reveals every amount of this wallet).
+#[tauri::command]
+async fn view_key(state: St<'_>, password: String) -> Result<String, String> {
+    state.throttle()?;
+    let w = state.wallet()?;
+    let w2 = w.clone();
+    let r = blocking(move || w.recovery_phrase(&password).map(|_| ())).await;
+    state.attempt(r)?;
+    blocking(move || w2.view_key()).await
+}
+
+#[derive(Serialize)]
+struct ViewOutput {
+    commit: String,
+    value: String,
+    height: u64,
+    coinbase: bool,
+}
+
+#[derive(Serialize)]
+struct ViewResult {
+    total: String,
+    outputs: Vec<ViewOutput>,
+}
+
+/// Watch another wallet with its view key: its unspent outputs and balance (read only, slow).
+#[tauri::command]
+async fn view_scan(state: St<'_>, key: String, since: String) -> Result<ViewResult, String> {
+    let w = state.wallet()?;
+    let start = scan_start(&state, &since);
+    blocking(move || {
+        let (total, outs) = w.view_scan(&key, start)?;
+        Ok(ViewResult {
+            total: amount_to_hr_string(total, true),
+            outputs: outs.into_iter().map(|(c, v, h, cb)| ViewOutput { commit: c, value: amount_to_hr_string(v, true), height: h, coinbase: cb }).collect(),
+        })
+    })
+    .await
+}
+
+// ------------------------------------------------------------------ outputs (coins) of the open wallet
+
+#[derive(Serialize)]
+struct OutputDto {
+    commit: String,
+    value: String,
+    height: u64,
+    status: String,
+    coinbase: bool,
+    lock_height: u64,
+    tx_id: Option<u32>,
+}
+
+#[tauri::command]
+async fn outputs_list(state: St<'_>, include_spent: bool) -> Result<Vec<OutputDto>, String> {
+    let w = state.wallet()?;
+    blocking(move || {
+        Ok(w.outputs(include_spent)?
+            .into_iter()
+            .map(|(commit, v, height, status, coinbase, lock_height, tx_id)| OutputDto { commit, value: amount_to_hr_string(v, true), height, status, coinbase, lock_height, tx_id })
+            .collect())
+    })
+    .await
+}
+
+// ------------------------------------------------------------------ Slatepack as a file
+
+/// Save a Slatepack text as a `.slatepack` file in Downloads (grin-wallet and Grim read these).
+#[tauri::command]
+fn slatepack_save(app: tauri::AppHandle, text: String, name: Option<String>) -> Result<String, String> {
+    let t = text.trim();
+    if !t.starts_with("BEGINSLATEPACK") || t.len() > 2_000_000 {
+        return Err("Bu bir Slatepack metni değil.".into());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let base = safe_name(name.as_deref().unwrap_or("slatepack"));
+    let path = dir.join(format!("{}-{}.slatepack", if base.is_empty() { "slatepack".into() } else { base }, stamp()));
+    std::fs::write(&path, format!("{t}\n")).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+// ------------------------------------------------------------------ QR from a picture (camera photo or screenshot)
+
+/// Read a QR code from a greyscale picture the page prepared (width x height bytes, base64).
+#[tauri::command]
+fn qr_decode(width: usize, height: usize, gray: String) -> Result<String, String> {
+    use base64::Engine;
+    let px = base64::engine::general_purpose::STANDARD.decode(gray.as_bytes()).map_err(|_| "Resim okunamadı.".to_string())?;
+    if width == 0 || height == 0 || width > 4000 || height > 4000 || px.len() != width * height {
+        return Err("Resim okunamadı.".into());
+    }
+    let mut img = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| px[y * width + x]);
+    for g in img.detect_grids() {
+        if let Ok((_, content)) = g.decode() {
+            return Ok(content);
+        }
+    }
+    Err("Resimde QR kod bulunamadı.".into())
+}
+
+// ------------------------------------------------------------------ grin: links
+
+/// "grin:grin1...?amount=5" / "grin://grin1..." / a bare address: (address, amount).
+fn parse_grin_link(s: &str) -> Option<(String, String)> {
+    let s = s.trim();
+    let rest = s.strip_prefix("grin://").or_else(|| s.strip_prefix("grin:")).unwrap_or(s);
+    let (addr, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let addr = addr.trim_end_matches('/').to_string();
+    if !(addr.starts_with("grin1") || addr.starts_with("tgrin1")) || addr.len() > 120 || !addr.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let amount = query
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("amount="))
+        .filter(|a| a.len() <= 20 && a.chars().all(|c| c.is_ascii_digit() || c == '.'))
+        .unwrap_or("")
+        .to_string();
+    Some((addr, amount))
+}
+
+static PENDING_LINK: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// A `grin:` link the app was opened with (or got from a second launch), once.
+#[tauri::command]
+fn take_link() -> Option<(String, String)> {
+    PENDING_LINK.lock().unwrap().take()
+}
+
+fn accept_link_args(app: &tauri::AppHandle, args: &[String]) {
+    use tauri::Emitter;
+    if let Some(l) = args.iter().skip(1).find_map(|a| a.starts_with("grin:").then(|| parse_grin_link(a)).flatten()) {
+        *PENDING_LINK.lock().unwrap() = Some(l);
+        let _ = app.emit("grin-link", ());
+    }
+}
+
+/// Make `grin:` links open this app (Windows: for the current user only, no admin rights) or undo it.
+#[tauri::command]
+fn grin_links(state: St<'_>, on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let key = r"HKCU\Software\Classes\grin";
+        let run = |args: &[&str]| -> Result<(), String> {
+            let ok = std::process::Command::new("reg").args(args).status().map_err(|e| e.to_string())?.success();
+            if ok { Ok(()) } else { Err("Windows kaydı değiştirilemedi.".into()) }
+        };
+        if on {
+            run(&["add", key, "/ve", "/d", "URL:Grin payment", "/f"])?;
+            run(&["add", key, "/v", "URL Protocol", "/d", "", "/f"])?;
+            let cmd = format!("\"{}\" \"%1\"", exe.display());
+            run(&["add", &format!(r"{key}\shell\open\command"), "/ve", "/d", &cmd, "/f"])?;
+        } else {
+            let _ = std::process::Command::new("reg").args(["delete", key, "/f"]).status();
+        }
+    }
+    #[cfg(not(windows))]
+    if on {
+        return Err("grin: bağlantıları şimdilik yalnızca Windows'ta kaydedilebiliyor.".into());
+    }
+    state.settings.lock().unwrap().grin_links = on;
+    state.save_settings()
+}
+
+// ------------------------------------------------------------------ settings backup
+
+/// Address book, notes, node lists and preferences in one file in Downloads (no keys, no passwords).
+#[tauri::command]
+fn settings_export(app: tauri::AppHandle, state: St<'_>) -> Result<String, String> {
+    let s = state.settings.lock().unwrap().clone();
+    let mut notes = serde_json::Map::new();
+    if let Ok(rd) = std::fs::read_dir(state.wallets_dir()) {
+        for e in rd.flatten() {
+            let id = e.file_name().to_string_lossy().into_owned();
+            let n = read_notes(&state, &id);
+            if !n.is_empty() {
+                notes.insert(id, serde_json::to_value(n).unwrap_or_default());
+            }
+        }
+    }
+    let mut node = s.node.clone();
+    node.dir = String::new(); // a folder of this computer
+    let out = serde_json::json!({
+        "orkowallet_settings": 1,
+        "theme": s.theme, "palette": s.palette, "language": s.language, "price": s.price,
+        "notify_payments": s.notify_payments, "notify_tor": s.notify_tor, "auto_lock_minutes": s.auto_lock_minutes,
+        "custom_nodes": s.custom_nodes, "preferred_node": s.preferred_node,
+        "node": node, "send": s.send, "contacts": s.contacts,
+        "notes": { s.network.clone(): notes },
+    });
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = dir.join(format!("OrkoWallet-settings-{}.json", stamp()));
+    std::fs::write(&path, serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Take settings from such a file: contacts and nodes are added to the ones here, notes go to wallets
+/// with the same id, preferences replace the current ones.
+#[tauri::command]
+fn settings_import(state: St<'_>, json: String) -> Result<(), String> {
+    if json.len() > 5_000_000 {
+        return Err("Dosya çok büyük.".into());
+    }
+    let v: serde_json::Value = serde_json::from_str(&json).map_err(|_| "Bu bir OrkoWallet ayar dosyası değil.".to_string())?;
+    if v.get("orkowallet_settings").is_none() {
+        return Err("Bu bir OrkoWallet ayar dosyası değil.".into());
+    }
+    let net = {
+        let mut s = state.settings.lock().unwrap();
+        let str_of = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
+        if let Some(t) = str_of("theme") { s.theme = t; }
+        if let Some(t) = str_of("palette") { s.palette = t; }
+        if let Some(t) = str_of("language") { s.language = t; }
+        if let Some(t) = str_of("price") { s.price = t; }
+        if let Some(b) = v.get("notify_payments").and_then(|x| x.as_bool()) { s.notify_payments = b; }
+        if let Some(b) = v.get("notify_tor").and_then(|x| x.as_bool()) { s.notify_tor = b; }
+        if let Some(n) = v.get("auto_lock_minutes").and_then(|x| x.as_u64()) { s.auto_lock_minutes = (n as u32).min(24 * 60); }
+        if let Ok(mut n) = serde_json::from_value::<NodeCfg>(v.get("node").cloned().unwrap_or_default()) {
+            n.dir = std::mem::take(&mut s.node.dir);
+            s.node = n;
+        }
+        if let Ok(send) = serde_json::from_value::<SendCfg>(v.get("send").cloned().unwrap_or_default()) { s.send = send; }
+        if let Ok(m) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(v.get("custom_nodes").cloned().unwrap_or_default()) {
+            for (net, list) in m {
+                let e = s.custom_nodes.entry(net).or_default();
+                for u in list {
+                    if is_http_url(&u) && !e.contains(&u) { e.push(u); }
+                }
+            }
+        }
+        if let Ok(m) = serde_json::from_value::<BTreeMap<String, Vec<Contact>>>(v.get("contacts").cloned().unwrap_or_default()) {
+            for (net, list) in m {
+                let e = s.contacts.entry(net).or_default();
+                for c in list {
+                    if !e.iter().any(|x| x.address == c.address) && e.len() < 500 { e.push(c); }
+                }
+                e.sort_by_key(|c| c.name.to_lowercase());
+            }
+        }
+        s.network.clone()
+    };
+    if let Some(m) = v.get("notes").and_then(|n| n.get(&net)).and_then(|n| n.as_object()) {
+        for (id, n) in m {
+            let (Ok(_), Ok(add)) = (state.wallet_dir(id), serde_json::from_value::<BTreeMap<String, String>>(n.clone())) else { continue };
+            if !state.wallet_dir(id).map(|d| d.exists()).unwrap_or(false) { continue; }
+            let mut cur = read_notes(&state, id);
+            for (k, t) in add { cur.entry(k).or_insert(t); }
+            if let Some(p) = notes_file(&state, id) {
+                let _ = std::fs::write(p, serde_json::to_string_pretty(&cur).unwrap_or_default());
+            }
+        }
+    }
+    state.save_settings()
+}
+
+// ------------------------------------------------------------------ address book
+
+#[tauri::command]
+fn contacts_list(state: St<'_>) -> Vec<Contact> {
+    let s = state.settings.lock().unwrap();
+    s.contacts.get(&s.network).cloned().unwrap_or_default()
+}
+
+/// Add or rename a contact (one name per address) of the current network.
+#[tauri::command]
+fn contact_save(state: St<'_>, name: String, address: String) -> Result<Vec<Contact>, String> {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(40).collect();
+    let address = address.trim().to_string();
+    if name.is_empty() {
+        return Err("Kişiye bir ad ver.".into());
+    }
+    if !orko_grin_core::is_valid_address(&address) {
+        return Err("Bu adres bu ağ için geçerli bir Grin adresi değil.".into());
+    }
+    let list = {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        let list = s.contacts.entry(net).or_default();
+        list.retain(|c| c.address != address);
+        if list.len() >= 500 {
+            return Err("Adres defteri dolu (500 kişi).".into());
+        }
+        list.push(Contact { name, address });
+        list.sort_by_key(|c| c.name.to_lowercase());
+        list.clone()
+    };
+    state.save_settings()?;
+    Ok(list)
+}
+
+#[tauri::command]
+fn contact_remove(state: St<'_>, address: String) -> Result<Vec<Contact>, String> {
+    let list = {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        let list = s.contacts.entry(net).or_default();
+        list.retain(|c| c.address != address.trim());
+        list.clone()
+    };
+    state.save_settings()?;
+    Ok(list)
+}
+
+// ------------------------------------------------------------------ transaction notes (this device only)
+
+fn notes_file(state: &AppState, wallet_id: &str) -> Option<PathBuf> {
+    state.wallet_dir(wallet_id).ok().map(|d| d.join("orko-notes.json"))
+}
+
+fn read_notes(state: &AppState, wallet_id: &str) -> BTreeMap<String, String> {
+    notes_file(state, wallet_id)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Notes of the open wallet: transaction id -> text.
+#[tauri::command]
+fn tx_notes(state: St<'_>) -> Result<BTreeMap<String, String>, String> {
+    let o = state.open()?;
+    Ok(read_notes(&state, &o.meta.id))
+}
+
+#[tauri::command]
+fn tx_note_set(state: St<'_>, slate_id: String, note: String) -> Result<(), String> {
+    let o = state.open()?;
+    let id = slate_id.trim().to_string();
+    if id.is_empty() || id.len() > 64 {
+        return Err("geçersiz işlem".into());
+    }
+    let note: String = note.trim().chars().filter(|c| *c == '\n' || !c.is_control()).take(300).collect();
+    let mut m = read_notes(&state, &o.meta.id);
+    if note.is_empty() {
+        m.remove(&id);
+    } else {
+        m.insert(id, note);
+    }
+    let p = notes_file(&state, &o.meta.id).ok_or("geçersiz cüzdan")?;
+    std::fs::write(p, serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ backup reminder
+
+/// The recovery phrase of the open wallet is backed up (checked at creation, typed at restore, or the
+/// user said so): the reminder does not come back.
+#[tauri::command]
+fn backup_ack(state: St<'_>) -> Result<(), String> {
+    let o = state.open()?;
+    {
+        let mut s = state.settings.lock().unwrap();
+        if !s.backup_ok.contains(&o.meta.id) {
+            s.backup_ok.push(o.meta.id.clone());
+        }
+    }
+    state.save_settings()
+}
+
+// ------------------------------------------------------------------ update notice (opt-in)
+
+const RELEASES_API: &str = "https://api.github.com/repos/orkorepo/orkowallet-grin/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/orkorepo/orkowallet-grin/releases";
+
+#[derive(Serialize)]
+struct UpdateDto {
+    version: String,
+    url: String,
+}
+
+fn version_tuple(v: &str) -> Vec<u64> {
+    v.trim().trim_start_matches(['v', 'V']).split(['.', '-']).take(3).map(|p| p.parse().unwrap_or(0)).collect()
+}
+
+/// A newer release on GitHub, when the user turned the check on. Only tells; nothing is downloaded.
+#[tauri::command]
+async fn update_check(state: St<'_>) -> Result<Option<UpdateDto>, String> {
+    if !state.settings.lock().unwrap().update_check {
+        return Ok(None);
+    }
+    let v: serde_json::Value = blocking(|| {
+        Ok(ureq::get(RELEASES_API)
+            .set("User-Agent", "OrkoWallet")
+            .set("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(15))
+            .call()?
+            .into_json()?)
+    })
+    .await?;
+    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+    if tag.is_empty() || version_tuple(&tag) <= version_tuple(env!("CARGO_PKG_VERSION")) {
+        return Ok(None);
+    }
+    let url = v
+        .get("html_url")
+        .and_then(|x| x.as_str())
+        .filter(|u| u.starts_with(RELEASES_PAGE))
+        .unwrap_or(RELEASES_PAGE)
+        .to_string();
+    Ok(Some(UpdateDto { version: tag.trim_start_matches(['v', 'V']).to_string(), url }))
+}
+
+/// Open the release page in the browser (only this repository's releases).
+#[tauri::command]
+fn open_release(url: String) -> Result<(), String> {
+    if !url.starts_with(RELEASES_PAGE) || url.contains(char::is_whitespace) {
+        return Err("geçersiz adres".into());
+    }
+    open_with_system(&url)
+}
+
+// ------------------------------------------------------------------ payment requests (Grin invoices)
+
+#[derive(Serialize)]
+struct InvoiceDto {
+    slate_id: String,
+    message: String,
+    qr: String,
+}
+
+/// Ask for an amount: the request goes to the payer as a Slatepack text; their reply is pasted back in
+/// the Slatepack window, which finishes and posts the payment.
+#[tauri::command]
+async fn invoice_create(state: St<'_>, amount: String) -> Result<InvoiceDto, String> {
+    let o = state.open()?;
+    let amount = amount_from_hr_string(amount.trim().replace(',', ".").as_str()).map_err(|_| "Tutar geçersiz.".to_string())?;
+    if amount == 0 {
+        return Err("Tutar sıfırdan büyük olmalı.".into());
+    }
+    let st = state.inner().clone();
+    let w = o.wallet.clone();
+    let wid = o.meta.id.clone();
+    blocking(move || {
+        let (id, m) = w.issue_invoice(amount)?;
+        save_slatepack(&st, &wid, &id, &m);
+        Ok(InvoiceDto { slate_id: id, qr: qr_svg(&m), message: m })
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct InvoiceInfo {
+    amount: String,
+    from: String,
+}
+
+/// A pasted payment request: its amount and who asks, before anything is paid.
+#[tauri::command]
+async fn invoice_read(state: St<'_>, text: String) -> Result<Option<InvoiceInfo>, String> {
+    let w = state.wallet()?;
+    blocking(move || {
+        Ok(w.read_invoice(&text)?.map(|(a, from)| InvoiceInfo {
+            amount: amount_to_hr_string(a, true),
+            from: from.unwrap_or_default(),
+        }))
+    })
+    .await
+}
+
+/// Pay a payment request; returns the reply Slatepack for the requester.
+#[tauri::command]
+async fn invoice_pay(state: St<'_>, text: String, password: Option<String>) -> Result<InvoiceDto, String> {
+    let o = state.open()?;
+    let cfg = state.settings.lock().unwrap().send.clone();
+    if cfg.confirm_password {
+        state.throttle()?;
+        let pw = password.unwrap_or_default();
+        let w = o.wallet.clone();
+        let r = blocking(move || w.recovery_phrase(&pw).map(|_| ())).await;
+        state.attempt(r)?;
+    }
+    let opts = orko_grin_core::SendOptions {
+        change_outputs: cfg.change_outputs,
+        use_all: cfg.strategy == "all",
+        ttl_blocks: (cfg.ttl_blocks > 0).then_some(cfg.ttl_blocks),
+        fluff: cfg.fluff,
+        tor: false,
+        amount_includes_fee: false,
+    };
+    let min_conf = cfg.min_confirmations.clamp(1, 10);
+    let st = state.inner().clone();
+    let w = o.wallet.clone();
+    let wid = o.meta.id.clone();
+    blocking(move || {
+        let (id, m) = w.pay_invoice(&text, min_conf, &opts)?;
+        save_slatepack(&st, &wid, &id, &m);
+        Ok(InvoiceDto { slate_id: id, qr: qr_svg(&m), message: m })
+    })
+    .await
+}
+
+/// GRIN price in BTC or USDT for the "≈" line under the balance: the last trade on Orkoswap
+/// (public ticker, the same one aggregators read). Asked at most every 5 minutes; mainnet only and only
+/// when the user turned it on.
+#[derive(Clone, Serialize)]
+struct PriceDto {
+    currency: String,
+    price: f64,
+    /// Unix seconds of the reading.
+    at: i64,
+    /// No trade on that pair in the last 24 hours: the price may be old.
+    stale: bool,
+}
+
+static PRICE_CACHE: Mutex<Option<(Instant, HashMap<String, (f64, bool)>, i64)>> = Mutex::new(None);
+
+fn fetch_ticker() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+    let v: serde_json::Value = ureq::get("https://orkoswap.io/api/v1/ticker")
+        .set("User-Agent", "OrkoWallet")
+        .timeout(Duration::from_secs(15))
+        .call()?
+        .into_json()?;
+    let mut out = HashMap::new();
+    for (pair, cur) in [("GRIN_BTC", "btc"), ("GRIN_USDT", "usdt")] {
+        let Some(t) = v.get(pair) else { continue };
+        if let Some(p) = t.get("last_price").and_then(|x| x.as_f64()) {
+            if p.is_finite() && p > 0.0 {
+                let vol = t.get("base_volume").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                out.insert(cur.to_string(), (p, !(vol > 0.0)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn grin_price(state: St<'_>) -> Result<Option<PriceDto>, String> {
+    let (cur, net) = {
+        let s = state.settings.lock().unwrap();
+        (s.price.clone(), s.network())
+    };
+    if !["btc", "usdt"].contains(&cur.as_str()) || net != Network::Mainnet {
+        return Ok(None);
+    }
+    let fresh = PRICE_CACHE.lock().unwrap().as_ref().filter(|c| c.0.elapsed() < Duration::from_secs(300)).cloned();
+    let (map, at) = match fresh {
+        Some((_, m, at)) => (m, at),
+        None => {
+            let m = blocking(fetch_ticker).await?;
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            *PRICE_CACHE.lock().unwrap() = Some((Instant::now(), m.clone(), at));
+            (m, at)
+        }
+    };
+    Ok(map.get(&cur).map(|&(price, stale)| PriceDto { currency: cur, price, at, stale }))
+}
+
+/// What the "run your own node" dialog shows before the first start.
+#[derive(Serialize)]
+struct NodePrepare {
+    /// Folder the chain data goes to (network folder included).
+    dir: String,
+    /// The folder the user chose (empty = default), as typed.
+    custom: String,
+    default_dir: String,
+    has_data: bool,
+    /// Free space where the chain data goes, in GB (None when unknown).
+    free_gb: Option<f64>,
+    /// Snapshots exist for mainnet and testnet only.
+    fast_ok: bool,
+    /// The folder can be changed on desktop; Android keeps the app folder.
+    dir_ok: bool,
+}
+
+fn node_prepare_of(state: &AppState) -> NodePrepare {
+    let n = &state.node;
+    let dir = n.dir();
+    // free space of the nearest folder that exists
+    let mut probe = dir.as_path();
+    while !probe.exists() {
+        match probe.parent() {
+            Some(p) => probe = p,
+            None => break,
+        }
+    }
+    NodePrepare {
+        dir: dir.to_string_lossy().into_owned(),
+        custom: state.settings.lock().unwrap().node.dir.clone(),
+        default_dir: n.settings.dir.to_string_lossy().into_owned(),
+        has_data: n.has_chain_data(),
+        free_gb: fs2::available_space(probe).ok().map(|b| b as f64 / 1e9),
+        fast_ok: matches!(n.settings.network, Network::Mainnet | Network::Testnet),
+        dir_ok: !cfg!(target_os = "android"),
+    }
+}
+
+#[tauri::command]
+fn node_prepare(state: St<'_>) -> NodePrepare {
+    node_prepare_of(&state)
+}
+
+/// Check a folder typed for the chain data: (typed text, full folder with the network name, or None =
+/// the default folder). The folder is created and must be writable.
+fn node_target(state: &AppState, dir: &str) -> Result<(String, Option<PathBuf>), String> {
+    if cfg!(target_os = "android") {
+        return Err("Bu cihazda node klasörü değiştirilemez.".into());
+    }
+    if state.node.is_running() || orko_grin_core::fastsync::view().active || MOVE.lock().unwrap().active {
         return Err("Önce gömülü node'u durdur.".into());
     }
+    let dir = dir.trim().trim_matches('"').to_string();
+    if dir.is_empty() {
+        return Ok((dir, None));
+    }
+    let p = PathBuf::from(&dir);
+    if !p.is_absolute() {
+        return Err("Tam bir klasör yolu yaz (ör. D:\\GrinNode).".into());
+    }
+    let full = p.join(net_name(state.node.settings.network));
+    std::fs::create_dir_all(&full).map_err(|e| format!("Klasör oluşturulamadı: {e}"))?;
+    let test = full.join(".orko-write-test");
+    std::fs::write(&test, b"ok").map_err(|e| format!("Bu klasöre yazılamıyor: {e}"))?;
+    let _ = std::fs::remove_file(&test);
+    Ok((dir, Some(full)))
+}
+
+/// Keep the chain data in another folder (empty = back to the default). Only while the node is stopped.
+/// Chain data already in the old folder stays there (see `node_move_dir` to take it along).
+#[tauri::command]
+fn node_set_dir(state: St<'_>, dir: String) -> Result<NodePrepare, String> {
+    let (dir, target) = node_target(&state, &dir)?;
+    state.node.set_dir(target).map_err(|e| e.to_string())?;
+    state.settings.lock().unwrap().node.dir = dir;
+    state.save_settings()?;
+    Ok(node_prepare_of(&state))
+}
+
+#[derive(Clone, Serialize, Default)]
+struct MoveView {
+    active: bool,
+    done: u64,
+    total: u64,
+    error: String,
+    finished: bool,
+}
+
+static MOVE: Mutex<MoveView> = Mutex::new(MoveView { active: false, done: 0, total: 0, error: String::new(), finished: false });
+
+fn dir_size(p: &Path) -> u64 {
+    std::fs::read_dir(p)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| match e.file_type() {
+                    Ok(t) if t.is_dir() => dir_size(&e.path()),
+                    _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+                })
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+fn copy_counted(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_counted(&e.path(), &target)?;
+        } else {
+            let n = std::fs::copy(e.path(), &target)?;
+            MOVE.lock().unwrap().done += n;
+        }
+    }
+    Ok(())
+}
+
+/// Move the existing chain data to another folder and keep it there from now on. A rename when both are
+/// on the same drive, otherwise a copy (shown with progress) and then the old copy is removed. On any
+/// error the old folder stays in use and untouched.
+#[tauri::command]
+fn node_move_dir(state: St<'_>, dir: String) -> Result<(), String> {
+    let (typed, target) = node_target(&state, &dir)?;
+    let from = state.node.dir().join("chain_data");
+    let new_dir = target.clone().unwrap_or_else(|| state.node.settings.dir.clone());
+    let to = new_dir.join("chain_data");
+    if from == to {
+        return Err("Zincir verisi zaten bu klasörde.".into());
+    }
+    if std::fs::read_dir(&to).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        return Err("Hedef klasörde zaten zincir verisi var.".into());
+    }
+    let total = dir_size(&from);
+    if let Ok(free) = fs2::available_space(&new_dir) {
+        if free < total + 512 * 1024 * 1024 {
+            return Err(format!("Hedefte yeterli yer yok: {:.1} GB gerekli, {:.1} GB boş.", total as f64 / 1e9, free as f64 / 1e9));
+        }
+    }
+    *MOVE.lock().unwrap() = MoveView { active: true, total, ..Default::default() };
+    let st = state.inner().clone();
+    std::thread::spawn(move || {
+        let _ = std::fs::remove_dir(&to); // an empty leftover would make the rename fail
+        let r: Result<(), String> = if !from.exists() || std::fs::rename(&from, &to).is_ok() {
+            Ok(())
+        } else {
+            match copy_counted(&from, &to) {
+                Ok(()) => {
+                    let _ = std::fs::remove_dir_all(&from);
+                    Ok(())
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&to);
+                    Err(format!("Taşınamadı: {e}"))
+                }
+            }
+        };
+        if r.is_ok() {
+            let _ = st.node.set_dir(target);
+            st.settings.lock().unwrap().node.dir = typed;
+            let _ = st.save_settings();
+        }
+        let mut m = MOVE.lock().unwrap();
+        m.active = false;
+        m.finished = r.is_ok();
+        m.error = r.err().unwrap_or_default();
+    });
+    Ok(())
+}
+
+/// The system folder picker (desktop), for the chain data folder. None = cancelled.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog().file().pick_folder(move |f| {
+            let _ = tx.send(f.and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()));
+        });
+        return rx.await.map_err(|e| e.to_string());
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn node_move_view(state: St<'_>) -> (MoveView, NodePrepare) {
+    (MOVE.lock().unwrap().clone(), node_prepare_of(&state))
+}
+
+/// Fast sync (opt-in): download a recent pruned snapshot and start the built-in node from it.
+/// A running node is stopped first (its chain data is in use); on any failure the existing chain data
+/// stays as it was.
+#[tauri::command]
+async fn fastsync_start(state: St<'_>) -> Result<(), String> {
+    if orko_grin_core::fastsync::view().active {
+        return Err("Hızlı eşitleme zaten çalışıyor.".into());
+    }
     let n = state.node.clone();
-    let (dir, network) = (n.settings.dir.clone(), n.settings.network);
+    if n.is_running() {
+        let n2 = n.clone();
+        blocking(move || {
+            n2.stop(true);
+            Ok(())
+        })
+        .await?;
+    }
+    let (dir, network) = (n.dir(), n.settings.network);
     orko_grin_core::fastsync::start(dir, network, move || {
         if let Err(e) = n.start() {
             log::warn!("node did not start after fast sync: {e}");
@@ -2146,12 +3016,10 @@ fn fastsync_cancel() {
 
 #[tauri::command]
 async fn node_stop(state: St<'_>) -> Result<(), String> {
-    let n = state.node.clone();
-    blocking(move || {
-        n.stop(true);
-        Ok(())
-    })
-    .await
+    // Returns at once: the node finishes the step it is in (on a slow computer validating the chain
+    // can take minutes) and closes its database cleanly. The panel shows "stopping" until then.
+    state.node.stop(false);
+    Ok(())
 }
 
 /// Which external node the panel should show right now: the one the open wallet is using, else
@@ -2213,16 +3081,19 @@ async fn export_transactions(app: tauri::AppHandle, state: St<'_>) -> Result<Str
     let o = state.open()?;
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let name = format!("OrkoWallet-{}-{}.csv", safe_name(&o.meta.name), stamp());
+    let notes = read_notes(&state, &o.meta.id);
     let path = dir.join(name);
     let p2 = path.clone();
     blocking(move || {
-        let mut out = String::from("date,type,amount_grin,fee_grin,confirmed,transaction_id,kernel\n");
+        let mut out = String::from("date,type,amount_grin,fee_grin,confirmed,transaction_id,kernel,note\n");
         for t in o.wallet.transactions(false)? {
             let x = tx_dto(t);
             let sign = if x.incoming { "" } else { "-" };
+            let note = notes.get(&x.slate_id).map(|n| if n.starts_with(['=', '+', '-', '@']) { format!("'{n}") } else { n.clone() }).unwrap_or_default();
+            let note = note.as_str();
             out.push_str(&format!(
-                "{},{},{}{},{},{},{},{}\n",
-                iso(x.time), csv_field(&x.kind), sign, x.amount, x.fee, x.confirmed, csv_field(&x.slate_id), csv_field(&x.kernel)
+                "{},{},{}{},{},{},{},{},{}\n",
+                iso(x.time), csv_field(&x.kind), sign, x.amount, x.fee, x.confirmed, csv_field(&x.slate_id), csv_field(&x.kernel), csv_field(note)
             ));
         }
         std::fs::write(&p2, out)?;
@@ -2543,6 +3414,24 @@ fn say(lang: &str, key: &str) -> &'static str {
             "Так будут выглядеть уведомления о платежах и состоянии Tor.",
             "付款和 Tor 状态通知将以这种方式显示。",
         ],
+        "disk_title" => ["Disk dolmak üzere", "Disk almost full", "Festplatte fast voll", "Disque presque plein", "Диск почти заполнен", "磁盘即将写满"],
+        "disk_body" => [
+            "Gömülü node, zincir verisi bozulmasın diye durduruldu. Yer açıp yeniden başlat.",
+            "The built-in node was stopped so the chain data stays intact. Free some space and start it again.",
+            "Der eingebaute Node wurde angehalten, damit die Chain-Daten intakt bleiben. Schaffe Platz und starte ihn neu.",
+            "Le nœud intégré a été arrêté pour protéger les données de la chaîne. Libère de l'espace et redémarre-le.",
+            "Встроенный узел остановлен, чтобы данные цепочки не повредились. Освободите место и запустите его снова.",
+            "为保护链数据，内置节点已停止。请释放空间后重新启动。",
+        ],
+        "synced_title" => ["Node senkronize oldu", "Node is in sync", "Node ist synchron", "Le nœud est synchronisé", "Узел синхронизирован", "节点已同步"],
+        "synced_body" => [
+            "Gömülü node zincirin sonuna ulaştı; cüzdan artık kendi node'unla çalışabilir.",
+            "The built-in node has reached the tip of the chain; your wallet can now run on your own node.",
+            "Der eingebaute Node hat das Ende der Chain erreicht; deine Wallet kann jetzt mit deinem eigenen Node arbeiten.",
+            "Le nœud intégré a atteint le bout de la chaîne ; ton portefeuille peut maintenant utiliser ton propre nœud.",
+            "Встроенный узел догнал цепочку; теперь кошелёк может работать через ваш собственный узел.",
+            "内置节点已追上链的最新高度；钱包现在可以使用你自己的节点。",
+        ],
         _ => ["", "", "", "", "", ""],
     };
     let i = match lang {
@@ -2737,6 +3626,47 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// One notification when the built-in node finishes its first sync (it was seen behind, now it is in
+/// sync). Restarting an already synced node stays silent.
+fn node_watch(app: tauri::AppHandle, state: Arc<AppState>) {
+    std::thread::spawn(move || {
+        let mut behind = false;
+        let mut disk_check = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_secs(10));
+            let v = state.node.view();
+            // A full disk can corrupt the chain data: stop cleanly while there is still room.
+            if v.state == "running" && disk_check.elapsed() >= Duration::from_secs(60) {
+                disk_check = Instant::now();
+                if let Some(gb) = free_gb_for(&state.node.dir()) {
+                    if gb < LOW_DISK_GB {
+                        state.node.stop_with_note(&format!("Diskte çok az yer kaldı ({gb:.1} GB); zincir verisi bozulmasın diye node durduruldu."));
+                        let l = lang_of(&state);
+                        toast(&app, say(&l, "disk_title"), say(&l, "disk_body"));
+                        continue;
+                    }
+                }
+            }
+            if v.state != "running" {
+                if v.state == "stopped" || v.state == "failed" {
+                    behind = false;
+                }
+                continue;
+            }
+            // Ignore the first moments of a start (no peers yet = not known whether it is behind).
+            if !v.synced && v.header.height > 0 && v.header.height > v.block.height + 5 {
+                behind = true;
+            } else if v.synced && behind {
+                behind = false;
+                if state.settings.lock().unwrap().notify_payments {
+                    let l = lang_of(&state);
+                    toast(&app, say(&l, "synced_title"), say(&l, "synced_body"));
+                }
+            }
+        }
+    });
+}
+
 /// Watches the open wallet for things worth a desktop notification: a payment that arrives or gets
 /// confirmed, and the Tor address going down or coming back. It runs here, not in the page, so it keeps
 /// working while the window is hidden in the tray. Amounts are left out while the wallet is locked.
@@ -2909,8 +3839,9 @@ pub fn run() {
     // instead. Portable/test copies (ORKOWALLET_DATA) are separate on purpose and skip this.
     #[cfg(desktop)]
     if std::env::var_os("ORKOWALLET_DATA").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             use tauri::Manager;
+            accept_link_args(app, &args);
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -2918,6 +3849,10 @@ pub fn run() {
             }
             emit_visibility(app);
         }));
+    }
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_dialog::init());
     }
     builder
         .plugin(tauri_plugin_notification::init())
@@ -2992,7 +3927,12 @@ pub fn run() {
                 peers: settings.node.peers.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
                 only_these_peers: settings.node.only_peers,
                 archive: settings.node.archive,
+                light: settings.node.light,
+                public: settings.node.public,
             }));
+            if !settings.node.dir.trim().is_empty() {
+                let _ = node.set_dir(Some(PathBuf::from(settings.node.dir.trim()).join(net_name(network))));
+            }
             if settings.node.autostart {
                 if let Err(e) = node.start() {
                     log::error!("integrated node autostart failed: {e}");
@@ -3025,6 +3965,8 @@ pub fn run() {
             if let Err(e) = build_tray(app) {
                 log::warn!("tray icon unavailable: {e}"); // the close button then really closes
             }
+            accept_link_args(app.handle(), &std::env::args().collect::<Vec<_>>());
+            node_watch(app.handle().clone(), state.clone());
             notifier(app.handle().clone(), state);
             Ok(())
         })
@@ -3093,6 +4035,34 @@ pub fn run() {
             node_view,
             node_start,
             fastsync_start,
+            node_prepare,
+            grin_price,
+            contacts_list,
+            contact_save,
+            contact_remove,
+            tx_notes,
+            tx_note_set,
+            backup_ack,
+            update_check,
+            open_release,
+            invoice_create,
+            invoice_read,
+            invoice_pay,
+            send_preview,
+            verify_proof,
+            view_key,
+            view_scan,
+            outputs_list,
+            slatepack_save,
+            qr_decode,
+            take_link,
+            grin_links,
+            settings_export,
+            settings_import,
+            node_set_dir,
+            node_move_dir,
+            node_move_view,
+            pick_folder,
             fastsync_view,
             fastsync_cancel,
             node_stop
@@ -3107,4 +4077,52 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grin_links_are_parsed_strictly() {
+        assert_eq!(parse_grin_link("grin:grin1abc?amount=5.5"), Some(("grin1abc".into(), "5.5".into())));
+        assert_eq!(parse_grin_link("grin://tgrin1xyz/"), Some(("tgrin1xyz".into(), String::new())));
+        assert_eq!(parse_grin_link("grin:grin1abc?amount=5;rm"), Some(("grin1abc".into(), String::new())));
+        assert_eq!(parse_grin_link("grin:http://evil"), None);
+        assert_eq!(parse_grin_link("grin:grin1a b"), None);
+    }
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(version_tuple("v0.3.10") > version_tuple("0.3.2"));
+        assert!(version_tuple("0.3.2") <= version_tuple(env!("CARGO_PKG_VERSION")));
+        assert!(version_tuple("1.0.0-beta") > version_tuple("0.9.9"));
+    }
+
+    #[test]
+    fn qr_codes_are_read_from_pictures() {
+        use base64::Engine;
+        let text = "grin1tzlscdyzl0pgns8rw9sl7q9wqptftjez2xsdrszj9se4vmvwj8wqajj4yz";
+        let code = qrcode::QrCode::new(text.as_bytes()).unwrap();
+        let (n, colors) = (code.width(), code.to_colors());
+        let (scale, quiet) = (6, 4);
+        let side = (n + 2 * quiet) * scale;
+        let mut px = vec![255u8; side * side];
+        for y in 0..n {
+            for x in 0..n {
+                if colors[y * n + x] == qrcode::Color::Dark {
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            px[((y + quiet) * scale + dy) * side + (x + quiet) * scale + dx] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&px);
+        assert_eq!(qr_decode(side, side, b64).unwrap(), text);
+        let blank = base64::engine::general_purpose::STANDARD.encode(vec![255u8; 100 * 100]);
+        assert!(qr_decode(100, 100, blank).is_err());
+        assert!(qr_decode(10, 10, "AAAA".into()).is_err(), "size mismatch refused");
+    }
 }

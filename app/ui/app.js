@@ -213,9 +213,31 @@ async function boot() {
   pollNode();
   setupIdleLock();
   setupWindow();
+  checkUpdate();
+  setTimeout(takeLink, 500);
   if (s.open_wallet) return enterWallet();
   renderWallets();
 }
+
+// ---- update notice (opt-in): GitHub is asked once per start; nothing is downloaded
+let updateUrl = '';
+async function checkUpdate() {
+  if (!state.status.settings.update_check) return;
+  let u = null;
+  try { u = await invoke('update_check'); } catch { return; }
+  if (!u) return;
+  updateUrl = u.url;
+  $('update-text').textContent = t('Yeni sürüm çıktı: {v}', { v: u.version });
+  $('update-bar').hidden = false;
+}
+$('update-open').addEventListener('click', async () => {
+  try {
+    // Android: the WebView cannot open the browser itself; the bridge does.
+    if (window.OrkoAndroid && window.OrkoAndroid.openUrl) { if (!window.OrkoAndroid.openUrl(updateUrl)) toast(t('Tarayıcı açılamadı')); return; }
+    await invoke('open_release', { url: updateUrl });
+  } catch (x) { toast(E(x)); }
+});
+$('update-x').addEventListener('click', () => { $('update-bar').hidden = true; });
 
 // ------------------------------------------------------------------ wallets list
 function connLabel(w) {
@@ -502,6 +524,28 @@ function showWords() {
   show('words');
 }
 $('words-ok').addEventListener('change', (e) => { $('words-next').disabled = !e.target.checked; });
+// Copy / paste of a new recovery phrase: the clipboard is emptied after the check, or after 60 s anyway.
+let phraseClipTimer = 0;
+async function clearPhraseClipboard() {
+  clearTimeout(phraseClipTimer); phraseClipTimer = 0;
+  try { await navigator.clipboard.writeText(''); } catch { /* the window may be in the background */ }
+}
+$('words-copy').addEventListener('click', async () => {
+  if (!state.createdWords.length) return;
+  try {
+    await navigator.clipboard.writeText(state.createdWords.join(' '));
+    toast(t('Kopyalandı; pano 60 saniye içinde temizlenecek.'));
+    clearTimeout(phraseClipTimer); phraseClipTimer = setTimeout(clearPhraseClipboard, 60000);
+  } catch { toast(t('Kopyalanamadı; kelimeleri kâğıda yaz.')); }
+});
+$('verify-paste').addEventListener('click', async () => {
+  let text = '';
+  try { text = await readClipboardText(); } catch { return toast(t('Panoya erişilemedi; kelimeleri elle yaz.')); }
+  const words = (text.toLowerCase().match(/[a-z]+/g) || []);
+  if (!words.length) return toast(t('Panoda kurtarma ifadesi yok.'));
+  if (words.length !== state.createdWords.length) return toast(t('Panodaki metin {n} kelime; bu ifade {m} kelime.', { n: words.length, m: state.createdWords.length }));
+  $('verify-fields').querySelectorAll('input').forEach((i) => { i.value = words[+i.dataset.idx] || ''; i.removeAttribute('aria-invalid'); });
+});
 $('words-next').addEventListener('click', () => {
   const idx = new Set();
   while (idx.size < 3) idx.add(Math.floor(Math.random() * state.createdWords.length));
@@ -521,8 +565,22 @@ $('words-verify').addEventListener('submit', async (e) => {
   bad.forEach((i) => i.setAttribute('aria-invalid', 'true'));
   if (bad.length) return err('verify-error', t('Bazı kelimeler tutmuyor. Kâğıdı kontrol et.'));
   state.createdWords = []; $('words-grid').replaceChildren();
+  if (phraseClipTimer) await clearPhraseClipboard();
   protect(false);
+  try { await invoke('backup_ack'); } catch { /* only the reminder depends on it */ }
   state.status = await invoke('status'); enterWallet();
+});
+
+// ---- backup reminder: a wallet with money whose phrase was never checked here (imported, or older wallets)
+let backupNagOff = false; // "later" for this session
+function checkBackupNag() {
+  const w = state.open, s = state.status?.settings;
+  const has = Number(String(state.overview?.total || '0').replace(/[^\d.]/g, '')) > 0;
+  $('backup-nag').hidden = !(w && s && has && !backupNagOff && !(s.backup_ok || []).includes(w.id));
+}
+$('backup-nag-ok').addEventListener('click', async () => {
+  backupNagOff = true; $('backup-nag').hidden = true;
+  try { await invoke('backup_ack'); state.status = await invoke('status'); } catch { /* asked again next start */ }
 });
 
 // ------------------------------------------------------------------ open wallet
@@ -571,6 +629,7 @@ function enterWallet() {
   // Quieter background: a phone asks 2.5 times less often (every call wakes the app), a desktop window 1.5 times.
   // Nothing is asked while the window is hidden or minimised (see `every`). The balance refresh keeps its own pace.
   const k = PHONE.matches ? 2.5 : 1.5;
+  if (state.pendingLink) { const l = state.pendingLink; state.pendingLink = null; setTimeout(() => { openDialog('send'); $('s-addr').value = l[0]; $('s-addr').dispatchEvent(new Event('input', { bubbles: true })); if (l[1]) $('s-amount').value = l[1]; }, 300); }
   walletTimers = [every(pollTor, 3000 * k), every(refresh, 30000 * (PHONE.matches ? 2 : 1)), every(watchPending, 4000 * k), every(pollScan, 3000 * k), every(pollJobs, 5000 * k)];
 }
 
@@ -585,12 +644,42 @@ async function refresh(mode) {
   fullRun = paint(false).finally(() => { fullRun = null; });
   return fullRun;
 }
+/** "≈ 0.00012345 BTC" / "≈ 1.23 USDT" for an amount of grin with the last price (empty without one). */
+function fiatText(grin) {
+  const p = state.price;
+  if (!p || !Number.isFinite(grin)) return '';
+  const v = grin * p.price;
+  return p.currency === 'btc' ? `≈ ${v.toFixed(v >= 1 ? 4 : 8)} BTC` : `≈ ${v.toFixed(2)} USDT`;
+}
+function sendFiat() {
+  const box = $('s-fiat');
+  const on = state.price && state.status.settings.price !== 'off' && state.status.network === 'mainnet';
+  const g = Number($('s-amount').value.trim().replace(',', '.'));
+  const txt = on && g > 0 ? fiatText(g) : '';
+  box.hidden = !txt; box.textContent = txt;
+}
+// "≈ 0.0012 BTC" under the spendable balance, when turned on in Settings (the backend caches the price 5 min).
+async function paintPrice() {
+  const box = $('b-fiat');
+  const cur = state.status?.settings?.price;
+  if (!cur || cur === 'off' || state.status.network !== 'mainnet') { box.hidden = true; return; }
+  let p = null;
+  try { p = await invoke('grin_price'); } catch { /* keep the last line */ return; }
+  const grin = Number(String(state.overview?.spendable || '0').replace(/[^\d.]/g, ''));
+  if (!p || !Number.isFinite(grin)) { box.hidden = true; return; }
+  state.price = p;
+  const txt = fiatText(grin) + (p.stale ? ` ${t('(son 24 saatte işlem yok)')}` : '');
+  setText(box, txt);
+  box.title = t('1 GRIN = {p} {c} · Orkoswap son işlem · {time}', { p: p.price, c: p.currency.toUpperCase(), time: fmtDate(p.at) });
+  box.hidden = false;
+}
 async function paint(quick) {
   if (locked) return;
   try {
     const o = await invoke('overview', { fast: quick });
     state.overview = o;
     setText($('b-spendable'), amt(o.spendable));
+    paintPrice();
     setText($('b-awaiting'), amt(o.awaiting));
     setText($('b-immature'), amt(o.immature));
     setText($('b-locked'), amt(o.locked));
@@ -613,7 +702,9 @@ async function paint(quick) {
     $('elsewhere-warn').hidden = !(o.elsewhere_at > seenAt);
     $('elsewhere-warn').dataset.at = String(o.elsewhere_at || 0);
   } catch (x) { toast(E(x)); }
+  try { state.notes = await invoke('tx_notes'); } catch { /* notes are optional */ }
   try { renderTxs(await invoke('transactions')); } catch { /* shown via overview */ }
+  checkBackupNag();
 }
 $('btn-refresh').addEventListener('click', refresh);
 $('elsewhere-ok').addEventListener('click', () => {
@@ -850,7 +941,7 @@ function renderTxs(list, measured) {
   const slice = rows.slice(txView.page * txView.size, (txView.page + 1) * txView.size);
   // Nothing visible changed (the usual case on a refresh): leave the DOM alone, so there is no flicker
   // and no work. The retry countdown is not part of this: it runs on the 1 s timer.
-  const sig = JSON.stringify([txView.filter, txView.page, txView.size, rows.length, I18N.lang,
+  const sig = JSON.stringify([txView.filter, txView.page, txView.size, rows.length, I18N.lang, state.notes || {},
     slice.map(({ x }) => { const j = state.jobs[x.slate_id]; return [x.slate_id, x.id, x.amount, x.confirmed, x.cancelled, x.finalized, j ? `${j.state}${j.attempts}` : '']; })]);
   if (sig === txSig) return;
   txSig = sig;
@@ -877,6 +968,8 @@ function renderTxs(list, measured) {
       eta.textContent = t('sonraki deneme {n} sn', { n: Math.max(0, Math.round((job.eta - Date.now()) / 1000)) });
       meta.append(' · ', eta);
     }
+    const note = (state.notes || {})[x.slate_id];
+    if (note) meta.append(' · ', el('span', 'tx-note', note.length > 60 ? `${note.slice(0, 60)}…` : note));
     mid.append(title, meta);
     b.append(ico, mid, el('span', 'tx-amt', `${x.incoming ? '+' : '−'}${amt(x.amount)} ツ`));
     li.append(b); ul.append(li);
@@ -976,6 +1069,8 @@ $('tx-list').addEventListener('click', (e) => {
   $('tx-proof-btn').hidden = !(x.has_proof && !x.incoming);
   $('tx-repost').hidden = !(x.finalized && !x.confirmed && !x.cancelled && x.has_stored_tx);
   $('tx-cancel').hidden = x.confirmed || x.cancelled || !x.slate_id;
+  $('tx-note-box').hidden = !x.slate_id;
+  $('tx-note').value = (state.notes || {})[x.slate_id] || '';
   err('tx-error');
   showTxSlatepack(x);
   $('dlg-tx').showModal();
@@ -989,10 +1084,24 @@ function showElsewhere(x, add) {
   add(x.early ? 'İlk kontrol' : 'Fark edildi', fmtDate(x.time));
   $('tx-kv').append(el('dt', '', t('Not')), el('dd', '', t('Bu para başka bir cihazda (aynı kurtarma ifadesiyle) harcandı. Alıcı, ağ ücreti ve tam tarih yalnızca o cihazda kayıtlı. Kalan para üstü bu cüzdana döndüyse ayrıca “Taramayla bulundu” olarak görünür.')));
   $('tx-title').textContent = txTitle(x);
-  ['tx-proof-box', 'tx-proof-btn', 'tx-repost', 'tx-cancel', 'tx-sp'].forEach((id) => { $(id).hidden = true; });
+  ['tx-proof-box', 'tx-proof-btn', 'tx-repost', 'tx-cancel', 'tx-sp', 'tx-note-box'].forEach((id) => { $(id).hidden = true; });
   err('tx-error');
   $('dlg-tx').showModal();
 }
+
+$('tx-note-save').addEventListener('click', async (e) => {
+  if (!txOpen || !txOpen.slate_id) return;
+  const note = $('tx-note').value.trim();
+  await busy(e.currentTarget, async () => {
+    try {
+      await invoke('tx_note_set', { slateId: txOpen.slate_id, note });
+      state.notes = { ...(state.notes || {}) };
+      if (note) state.notes[txOpen.slate_id] = note; else delete state.notes[txOpen.slate_id];
+      toast(t('Kaydedildi'));
+      refresh('quick');
+    } catch (x) { err('tx-error', E(x)); }
+  });
+});
 
 // An unfinished Slatepack exchange can be continued from the transaction: the text to hand over is shown
 // again, and for our own payment there is a box for the recipient's reply.
@@ -1384,6 +1493,25 @@ function setPoint(prefix, p) {
 }
 
 let lastBlockH = 0;
+// Sync time estimate: progress of the current phase over the last minutes. Heights when the phase has them
+// (headers, blocks), else the percent. Shown only after a minute of steady progress.
+let syncHist = [];
+function syncEta(phase, v) {
+  const m = String(v.sync_text || '').match(/(\d+)\s*\/\s*(\d+)/);
+  const done = m ? Number(m[1]) : v.sync_percent, total = m ? Number(m[2]) : 100;
+  const now = Date.now();
+  if (!syncHist.length || syncHist[0].phase !== phase) syncHist = [];
+  syncHist.push({ phase, t: now, done });
+  while (syncHist.length > 2 && now - syncHist[0].t > 5 * 60000) syncHist.shift();
+  const a = syncHist[0];
+  const rate = (done - a.done) / ((now - a.t) / 1000); // units per second
+  if (now - a.t < 60000 || !(rate > 0) || total <= done) return '';
+  const secs = (total - done) / rate;
+  if (secs > 7 * 86400) return '';
+  const h = Math.floor(secs / 3600), mins = Math.max(1, Math.round((secs % 3600) / 60));
+  return h ? t('bu adım için yaklaşık {h} sa {m} dk kaldı', { h, m: mins }) : t('bu adım için yaklaşık {m} dk kaldı', { m: mins });
+}
+let stopAt = 0; // when Stop was pressed: the panel shows how long the clean shutdown takes
 async function pollNode() {
   let n;
   try { n = await invoke('node_view'); } catch { return; }
@@ -1393,6 +1521,7 @@ async function pollNode() {
   setText($('nb-mode'), integrated ? t('Gömülü') : t('Uzak'));
   setText($('nb-url'), n.url || '');
   const running = ['starting', 'running', 'stopping'].includes(n.integrated_state);
+  if (n.integrated_state !== 'stopping' && stopAt) { if (n.integrated_state === 'stopped') toast(t('Node durduruldu')); stopAt = 0; }
   $('nb-start').hidden = running; $('nb-stop').hidden = !running;
   $('nb-stop').disabled = n.integrated_state === 'stopping';
   const sy = $('nb-sync');
@@ -1400,7 +1529,11 @@ async function pollNode() {
   delete sy.dataset.since;
   if (integrated) {
     if (n.integrated_state === 'failed') { text = t('Node başlatılamadı'); dot = 'bad'; }
-    else if (n.integrated_state === 'stopping') { text = t('Node kapanıyor…'); dot = 'warn'; }
+    else if (n.integrated_state === 'stopping') {
+      const secs = stopAt ? Math.round((Date.now() - stopAt) / 1000) : 0;
+      text = secs >= 10 ? t('Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)', { n: secs }) : t('Node kapanıyor…');
+      dot = 'warn';
+    }
     else { text = v.sync_text ? t(v.sync_text) : t('Node başlatılıyor'); dot = v.synced ? 'ok' : 'warn'; }
   } else if (n.error) { text = t('Node\'a ulaşılamıyor'); dot = 'bad'; }
   else if (!n.view) { text = t('Bağlanıyor…'); dot = ''; }
@@ -1408,9 +1541,13 @@ async function pollNode() {
   if (sy.textContent !== text) sy.textContent = text;
   const dotCls = `dot ${dot}`; if ($('nb-dot').className !== dotCls) $('nb-dot').className = dotCls;
   const showBar = integrated && !v.synced && v.sync_percent != null;
+  if (showBar && n.integrated_state === 'running') {
+    const eta = syncEta(String(v.sync_text || '').replace(/[\d\s/()]+/g, ''), v);
+    if (eta) { text = `${text} · ${eta}`; if (sy.textContent !== text) sy.textContent = text; }
+  } else syncHist = [];
   $('nb-bar').hidden = !showBar;
   if (showBar) $('nb-bar-fill').style.width = `${v.sync_percent}%`;
-  $('nb-error').textContent = n.error ? E(n.error) : '';
+  $('nb-error').textContent = n.error ? E(n.error) : n.note && !running ? E(n.note) : '';
 
   // Header and Block: the same four values; they match once the node is in sync.
   const hd = v.header || {}, bk = v.block || {};
@@ -1514,14 +1651,72 @@ $('cl-min').addEventListener('click', () => closeChoice('tray'));
   bar.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest(interactive)) invoke('win_drag'); });
   bar.addEventListener('dblclick', (e) => { if (!e.target.closest(interactive)) invoke('win_max'); });
 }
+// "Run your own node": choose a normal sync or a snapshot, and (desktop) where the chain data goes.
+function fillNodeStart(p) {
+  $('ns-dir').textContent = p.dir;
+  $('ns-free').textContent = p.free_gb != null ? t('Boş alan: {gb} GB', { gb: p.free_gb.toFixed(1) }) : '';
+  $('ns-dir-box').hidden = !p.dir_ok;
+  $('ns-dir-new').value = p.custom || '';
+  $('ns-dir-default').hidden = !p.custom;
+  $('ns-dir-pick').hidden = !p.dir_ok;
+  $('ns-dir-move').hidden = !p.has_data;
+  $('ns-fast-card').hidden = !p.fast_ok;
+  if (!p.fast_ok) document.querySelector('input[name="nsmode"][value="p2p"]').checked = true;
+  $('ns-has-data').hidden = !p.has_data;
+}
 $('nb-start').addEventListener('click', async (e) => {
   await busy(e.currentTarget, async () => {
-    try { await invoke('node_start'); toast(t('Gömülü node başlatılıyor')); pollNode(); } catch (x) { $('nb-error').textContent = E(x); }
+    try {
+      const p = await invoke('node_prepare');
+      closeDialogs(); err('ns-error');
+      document.querySelector('input[name="nsmode"][value="p2p"]').checked = true;
+      fillNodeStart(p); $('ns-move-state').textContent = ''; $('ns-move-bar').hidden = true;
+      $('dlg-nodestart').showModal();
+    } catch (x) { $('nb-error').textContent = E(x); }
+  });
+});
+async function setNodeDir(dir) {
+  err('ns-error');
+  try { fillNodeStart(await invoke('node_set_dir', { dir })); toast(t('Kaydedildi')); } catch (x) { err('ns-error', E(x)); }
+}
+$('ns-dir-set').addEventListener('click', (e) => busy(e.currentTarget, () => setNodeDir($('ns-dir-new').value)));
+$('ns-dir-default').addEventListener('click', (e) => busy(e.currentTarget, () => setNodeDir('')));
+$('ns-dir-pick').addEventListener('click', async () => {
+  try { const d = await invoke('pick_folder'); if (d) $('ns-dir-new').value = d; } catch (x) { err('ns-error', E(x)); }
+});
+let moveTimer = 0;
+async function pollMove() {
+  let r; try { r = await invoke('node_move_view'); } catch { return; }
+  const [m, p] = r;
+  const pct = m.total ? Math.min(100, Math.floor((m.done / m.total) * 100)) : 0;
+  $('ns-move-bar').hidden = !m.active; $('ns-move-fill').style.width = `${pct}%`;
+  $('ns-move-state').textContent = m.active ? t('Taşınıyor: {a} / {b} GB', { a: (m.done / 1e9).toFixed(1), b: (m.total / 1e9).toFixed(1) })
+    : m.error ? '' : m.finished ? t('Taşındı. Node artık yeni klasörü kullanıyor.') : '';
+  if (m.error) err('ns-error', E(m.error));
+  ['ns-go', 'ns-dir-set', 'ns-dir-move', 'ns-dir-default', 'ns-dir-pick'].forEach((id) => { $(id).disabled = m.active; });
+  if (m.active) { moveTimer = setTimeout(pollMove, 1000); return; }
+  moveTimer = 0; fillNodeStart(p);
+}
+$('ns-dir-move').addEventListener('click', async (e) => {
+  err('ns-error'); $('ns-move-state').textContent = '';
+  await busy(e.currentTarget, async () => {
+    try { await invoke('node_move_dir', { dir: $('ns-dir-new').value }); clearTimeout(moveTimer); pollMove(); } catch (x) { err('ns-error', E(x)); }
+  });
+});
+$('ns-form').addEventListener('submit', async (e) => {
+  e.preventDefault(); err('ns-error');
+  const fast = document.querySelector('input[name="nsmode"]:checked')?.value === 'fast';
+  await busy($('ns-go'), async () => {
+    try {
+      if (fast) { await invoke('fastsync_start'); fsRefresh(); toast(t('Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.')); }
+      else { await invoke('node_start'); toast(t('Gömülü node başlatılıyor')); }
+      $('dlg-nodestart').close(); pollNode();
+    } catch (x) { err('ns-error', E(x)); }
   });
 });
 $('nb-stop').addEventListener('click', async (e) => {
   await busy(e.currentTarget, async () => {
-    try { await invoke('node_stop'); toast(t('Node durduruldu')); pollNode(); } catch (x) { $('nb-error').textContent = E(x); }
+    try { await invoke('node_stop'); stopAt = Date.now(); pollNode(); } catch (x) { $('nb-error').textContent = E(x); }
   });
 });
 
@@ -1558,7 +1753,8 @@ $('fs-go').addEventListener('click', async (e) => {
   }
   clearTimeout(fsArmed); fsArmed = 0; b.textContent = t('Anlık görüntüden indir');
   $('fs-error').textContent = '';
-  try { await invoke('fastsync_start'); fsRefresh(); } catch (x) { $('fs-error').textContent = E(x); }
+  $('fs-state').textContent = t('Hazırlanıyor… (çalışan node önce kapatılır)');
+  try { await invoke('fastsync_start'); fsRefresh(); pollNode(); } catch (x) { $('fs-state').textContent = ''; $('fs-error').textContent = E(x); }
 });
 $('fs-cancel').addEventListener('click', async () => { try { await invoke('fastsync_cancel'); } catch { /* ignore */ } });
 
@@ -1665,14 +1861,14 @@ function openDialog(name) {
     $('del-pass').value = ''; err('del-error'); return $('dlg-delete').showModal();
   }
   if (name === 'send') {
-    ['send-step-done', 'send-step-sp', 'send-step-queued'].forEach((id) => { $(id).hidden = true; });
+    ['send-step-done', 'send-step-sp', 'send-step-queued', 'send-step-confirm'].forEach((id) => { $(id).hidden = true; });
     $('send-step-form').hidden = false;
     $('s-avail').textContent = amt(state.overview?.spendable);
     $('s-pass-f').hidden = !state.status.settings.send.confirm_password; $('s-pass').value = '';
     $('s-method').hidden = slatepackOnly();
     setSendMethod(slatepackOnly() ? 'slatepack' : 'tor');
     err('send-error'); stopRecipientCheck(); $('s-recipient-box').hidden = true; $('s-recipient').dataset.state = ''; pingSeq++;
-    prefetchMax();
+    prefetchMax(); sendFiat(); fillContactSelect();
     $('dlg-send').showModal(); $('s-addr').focus();
     return;
   }
@@ -1680,11 +1876,12 @@ function openDialog(name) {
     const a = state.overview?.address || '';
     $('r-addr').textContent = a || '–';
     if (a) invoke('address_qr', { text: a }).then((svg) => { $('r-qr').innerHTML = svg; });
+    $('r-inv').open = false; $('r-inv-box').hidden = true; $('r-inv-amount').value = ''; err('r-inv-error');
     pollTor(); $('dlg-receive').showModal();
     return;
   }
   if (name === 'slatepack') {
-    $('pp-step-form').hidden = false; $('pp-step-reply').hidden = true; $('pp-step-done').hidden = true;
+    $('pp-step-form').hidden = false; $('pp-step-reply').hidden = true; $('pp-step-done').hidden = true; $('pp-step-invoice').hidden = true;
     $('pp-in').value = ''; err('pp-error');
     $('dlg-slatepack').showModal(); $('pp-in').focus();
   }
@@ -1718,7 +1915,7 @@ $('set-save').addEventListener('click', async () => {
   const peers = $('nd-peers').value;
   const badPeer = peers.split('\n').map((l) => l.trim()).filter(Boolean).find((l) => !/^[\w.\-[\]:]+:\d{1,5}$/.test(l));
   if (badPeer) { selectSettingsTab('node'); $('set-box').dataset.level = 'pane'; syncSettingsChrome(); return err('nd-error', t('Eş adresi host:port olmalı: {p}', { p: badPeer })); }
-  const node = { autostart: $('nd-auto').checked, peers, only_peers: $('nd-only').checked, archive: $('nd-archive').checked };
+  const node = { autostart: $('nd-auto').checked, peers, only_peers: $('nd-only').checked, archive: $('nd-archive').checked, light: $('nd-light').checked, public: $('nd-public').checked };
   const theme = document.querySelector('input[name="theme"]:checked')?.value || 'system';
   const palette = document.querySelector('input[name="palette"]:checked')?.value || 'grin';
   const notifyPayments = $('set-notify-pay').checked, notifyTor = $('set-notify-tor').checked, closeMode = $('set-close').value, closeToTray = closeMode !== 'quit', closeAsk = closeMode === 'ask';
@@ -1731,9 +1928,11 @@ $('set-save').addEventListener('click', async () => {
       min_confirmations: Math.min(10, Math.max(1, Number($('set-minconf').value) || 10)),
       retry: $('set-retry').checked, retry_minutes: Math.min(240, Math.max(1, Number($('set-retry-min').value) || 30)),
     };
-    await invoke('save_settings', { theme, palette, notifyPayments, notifyTor, closeToTray, closeAsk, language, autoLockMinutes: minutes, node, send });
+    await invoke('save_settings', { theme, palette, price: $('set-price').value, updateCheck: $('set-update').checked, notifyPayments, notifyTor, closeToTray, closeAsk, language, autoLockMinutes: minutes, node, send });
     state.status = await invoke('status'); applyTheme(theme); applyPalette(palette);
     if (language !== s.language) applyLanguage(language);
+    if (state.open) paintPrice();
+    if (!s.update_check && state.status.settings.update_check) checkUpdate();
     autoLockMs = minutes * 60000;
     $('dlg-settings').close(); toast(t('Kaydedildi'));
   } catch (x) { toast(E(x)); }
@@ -1768,6 +1967,7 @@ function fillSettingsForm() {
   syncBioForm();
   $('set-box').dataset.wallet = state.open ? '1' : '0';
   $('set-lang').value = s.language;
+  $('set-price').value = ['btc', 'usdt'].includes(s.price) ? s.price : 'off';
   document.querySelectorAll('input[name="theme"]').forEach((r) => { r.checked = r.value === s.theme; });
   document.querySelectorAll('input[name="palette"]').forEach((r) => { r.checked = r.value === (s.palette === 'orko' ? 'orko' : 'grin'); });
   $('set-notify-pay').checked = s.notify_payments !== false;
@@ -1781,7 +1981,12 @@ function fillSettingsForm() {
   $('set-minconf').value = String(s.send.min_confirmations || 10); $('set-change').value = String(s.send.change_outputs); $('set-strategy').value = s.send.strategy; $('set-ttl').value = s.send.ttl_blocks;
   $('set-retry').checked = s.send.retry; $('set-retry-min').value = s.send.retry_minutes; $('set-retry-min').disabled = !s.send.retry;
   $('nd-pool-title').textContent = t('Node havuzu ({net})', { net: NET_LABEL()[state.status.network] });
-  $('nd-auto').checked = s.node.autostart; $('nd-archive').checked = s.node.archive;
+  $('nd-auto').checked = s.node.autostart; $('nd-archive').checked = s.node.archive; $('nd-light').checked = !!s.node.light; $('nd-public').checked = !!s.node.public;
+  $('set-links').checked = !!s.grin_links; err('links-error'); err('set-export-error'); $('set-export-note').textContent = '';
+  if ($('vw-since').options.length === 0) fillSince($('vw-since'), false);
+  $('links-box').hidden = !/Windows/.test(navigator.userAgent) || !!window.OrkoAndroid; // Windows desktop only
+  $('set-update').checked = !!s.update_check;
+  err('ct-error'); loadContacts().then(renderContactList);
   $('nd-peers').value = s.node.peers; $('nd-only').checked = s.node.only_peers;
   ['nd-error', 'nd-list-error', 'set-backup-note', 'acc-error'].forEach((id) => err(id)); $('nd-new').value = '';
   fillWalletSettings();
@@ -1910,7 +2115,7 @@ function setSendMethod(m) {
   if (!tor) $('s-addr').value = '';
   $('s-addr-l').textContent = t('Alıcının adresi');
   $('s-addr-hint').textContent = t('grin1… ile başlar. Adresi yazınca alıcının çevrimiçi olup olmadığı otomatik kontrol edilir.');
-  $('s-submit').textContent = tor ? t('Gönder') : t('Slatepack oluştur');
+  $('s-submit').textContent = t('Devam'); // step 1 of 2: the summary comes next
   stopRecipientCheck(); $('s-recipient-box').hidden = true; pingSeq++; err('send-error');
   if (tor && $('s-addr').value.trim()) checkRecipient();
 }
@@ -1994,13 +2199,13 @@ function prefetchMax() {
   maxPromise = invoke('max_sendable');
   maxPromise.catch(() => {}); // an error is shown when the button is pressed
 }
-$('s-amount').addEventListener('input', () => { sendMax = false; });
+$('s-amount').addEventListener('input', () => { sendMax = false; sendFiat(); });
 $('s-max').addEventListener('click', async () => {
   err('send-error');
   if (!maxPromise) prefetchMax();
   const fill = (v) => {
     if (Number(v) <= 0) return err('send-error', t('Gönderilebilir bakiye yok.'));
-    $('s-amount').value = v; sendMax = true;
+    $('s-amount').value = v; sendMax = true; sendFiat();
   };
   let settled = false, v;
   maxPromise.then((x) => { settled = true; v = x; }, () => {});
@@ -2011,6 +2216,7 @@ $('s-max').addEventListener('click', async () => {
   });
 });
 
+// Step 1 "Devam": what will happen, with the real network fee; step 2 "Onayla ve gönder" sends.
 $('s-submit').addEventListener('click', async () => {
   err('send-error');
   const amount = $('s-amount').value.trim(), address = $('s-addr').value.trim();
@@ -2018,10 +2224,30 @@ $('s-submit').addEventListener('click', async () => {
   if (sendMethod === 'tor' && !address) return err('send-error', t('Tor ile göndermek için alıcının adresini yaz.'));
   await busy($('s-submit'), async () => {
     try {
+      const p = await invoke('send_preview', { amount, sendMax });
+      const kv = $('sc-kv'); kv.replaceChildren();
+      const add = (k, v, cls) => kv.append(el('dt', '', t(k)), el('dd', cls || '', v));
+      const who = state.contacts.find((c) => c.address === address);
+      add('Alıcı', address ? (who ? `${who.name} · ${address}` : address) : t('Slatepack metnini alan kişi'), 'mono');
+      add('Yöntem', sendMethod === 'tor' ? t('Tor ile gönder') : t('Slatepack ile gönder'));
+      add('Tutar', `${p.amount} ツ`);
+      add('Ağ ücreti', `${p.fee} ツ`);
+      add('Cüzdandan çıkacak toplam', `${p.total} ツ${fiatText(Number(p.total)) ? ` (${fiatText(Number(p.total))})` : ''}`);
+      err('sc-error');
+      $('send-step-form').hidden = true; $('send-step-confirm').hidden = false; $('sc-go').focus();
+    } catch (x) { err('send-error', E(x)); }
+  });
+});
+$('sc-back').addEventListener('click', () => { $('send-step-confirm').hidden = true; $('send-step-form').hidden = false; });
+$('sc-go').addEventListener('click', async () => {
+  err('sc-error');
+  const amount = $('s-amount').value.trim(), address = $('s-addr').value.trim();
+  await busy($('sc-go'), async () => {
+    try {
       const r = await invoke('send', { amount, address, password: $('s-pass').value || null, method: sendMethod, sendMax });
       sendMax = false;
       $('s-pass').value = '';
-      $('send-step-form').hidden = true;
+      $('send-step-form').hidden = true; $('send-step-confirm').hidden = true;
       $('s-amount').value = ''; $('s-addr').value = ''; stopRecipientCheck(); $('s-recipient-box').hidden = true;
       if (r.kind === 'tor') $('send-step-done').hidden = false;
       else if (r.kind === 'queued') {
@@ -2037,7 +2263,7 @@ $('s-submit').addEventListener('click', async () => {
         $('send-step-sp').hidden = false;
       }
       refresh();
-    } catch (x) { err('send-error', E(x)); }
+    } catch (x) { err('sc-error', E(x)); }
   });
 });
 
@@ -2062,6 +2288,241 @@ $('sp-cancel').addEventListener('click', async () => {
   });
 });
 
+// ---- Slatepack as a file, QR from a picture, grin: links, wallet tools, settings backup
+document.addEventListener('click', async (e) => {
+  const save = e.target.closest('[data-save-sp]');
+  if (save) {
+    const text = $(save.dataset.saveSp).value;
+    try { const path = await invoke('slatepack_save', { text, name: state.open?.name || null }); toast(t('Kaydedildi: {path}', { path })); }
+    catch (x) { toast(E(x)); }
+    return;
+  }
+  const open = e.target.closest('[data-open-sp]');
+  if (open) { fileTarget = open.dataset.openSp; $('file-sp').value = ''; $('file-sp').click(); return; }
+  const scan = e.target.closest('[data-qr-scan]');
+  if (scan) { fileTarget = scan.dataset.qrScan; $('file-qr').value = ''; $('file-qr').click(); }
+});
+let fileTarget = '';
+const putText = (id, text) => { const box = $(id); box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); };
+$('file-sp').addEventListener('change', async () => {
+  const f = $('file-sp').files[0]; if (!f) return;
+  if (f.size > 2_000_000) return toast(t('Dosya çok büyük.'));
+  const text = (await f.text()).trim();
+  if (!text.includes('BEGINSLATEPACK')) return toast(t('Bu dosyada Slatepack metni yok.'));
+  putText(fileTarget, text);
+});
+/** A photo or screenshot with a QR code: scaled down, made grey here, decoded in Rust. */
+$('file-qr').addEventListener('change', async () => {
+  const f = $('file-qr').files[0]; if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    const gray = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) gray[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
+    let bin = ''; for (let i = 0; i < gray.length; i += 0x8000) bin += String.fromCharCode.apply(null, gray.subarray(i, i + 0x8000));
+    let text = await invoke('qr_decode', { width: w, height: h, gray: btoa(bin) });
+    if (fileTarget === 's-addr') {
+      const m = text.match(/(t?grin1[0-9a-z]+)/i);
+      if (!m) return toast(t('QR kodda Grin adresi yok.'));
+      const amt = (text.match(/[?&]amount=([\d.]+)/) || [])[1];
+      text = m[1].toLowerCase();
+      if (amt) $('s-amount').value = amt;
+    }
+    putText(fileTarget, text); toast(t('QR kod okundu'));
+  } catch (x) { toast(E(x)); }
+});
+
+// grin: links (Windows): the app was opened with one, or a second launch brought one
+async function takeLink() {
+  let l = null;
+  try { l = await invoke('take_link'); } catch { return; }
+  if (!l) return;
+  const [address, amount] = l;
+  if (!state.open) { state.pendingLink = l; return toast(t('Ödeme bağlantısı için önce cüzdanını aç.')); }
+  closeDialogs(); openDialog('send');
+  $('s-addr').value = address; $('s-addr').dispatchEvent(new Event('input', { bubbles: true }));
+  if (amount) { $('s-amount').value = amount; sendFiat(); }
+}
+try { window.__TAURI__.event.listen('grin-link', takeLink); } catch { /* not on the desktop shell */ }
+$('set-links').addEventListener('change', async () => {
+  err('links-error');
+  try { await invoke('grin_links', { on: $('set-links').checked }); state.status = await invoke('status'); }
+  catch (x) { $('set-links').checked = !$('set-links').checked; err('links-error', E(x)); }
+});
+
+$('vk-show').addEventListener('click', async (e) => {
+  err('vk-error');
+  await busy(e.currentTarget, async () => {
+    try { $('vk-out').value = await invoke('view_key', { password: $('vk-pass').value }); $('vk-box').hidden = false; $('vk-pass').value = ''; }
+    catch (x) { err('vk-error', E(x)); }
+  });
+});
+$('vw-go').addEventListener('click', async (e) => {
+  err('vw-error'); $('vw-result').textContent = ''; $('vw-list').replaceChildren();
+  const key = $('vw-key').value.trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(key)) return err('vw-error', t('Görüntüleme anahtarı 64 karakter (0-9, a-f) olmalı.'));
+  $('vw-result').textContent = t('Taranıyor… birkaç dakika sürebilir.');
+  await busy(e.currentTarget, async () => {
+    try {
+      const r = await invoke('view_scan', { key, since: $('vw-since').value });
+      $('vw-result').textContent = t('Bakiye: {a} ツ · {n} çıktı', { a: r.total, n: r.outputs.length });
+      r.outputs.slice(0, 200).forEach((o) => {
+        const li = el('li'); li.append(el('span', 'u', `${o.value} ツ`), el('span', 'm', t('blok {h}', { h: fmtNum(o.height) }) + (o.coinbase ? ` · ${t('madencilik')}` : '')));
+        li.title = o.commit; $('vw-list').append(li);
+      });
+    } catch (x) { $('vw-result').textContent = ''; err('vw-error', E(x)); }
+  });
+});
+$('pv-go').addEventListener('click', async (e) => {
+  err('pv-error'); $('pv-result').hidden = true;
+  const proof = $('pv-in').value.trim();
+  if (!proof) return err('pv-error', t('Ödeme kanıtını yapıştır.'));
+  await busy(e.currentTarget, async () => {
+    try {
+      const r = await invoke('verify_proof', { proof });
+      const mine = r.mine_sent ? ` ${t('Bu ödemeyi bu cüzdan gönderdi.')}` : r.mine_received ? ` ${t('Bu ödemeyi bu cüzdan aldı.')}` : '';
+      $('pv-result').textContent = t('Geçerli: {a} ツ, {from} adresinden {to} adresine; işlem zincirde.', { a: r.amount, from: r.sender, to: r.recipient }) + mine;
+      $('pv-result').hidden = false;
+    } catch (x) { err('pv-error', t('Kanıt geçersiz ya da işlem zincirde bulunamadı: {e}', { e: E(x) })); }
+  });
+});
+$('out-go').addEventListener('click', async (e) => {
+  err('out-error'); const ul = $('out-list'); ul.replaceChildren();
+  await busy(e.currentTarget, async () => {
+    try {
+      const list = await invoke('outputs_list', { includeSpent: $('out-spent').checked });
+      if (!list.length) ul.append(el('li', 'muted', t('Çıktı yok.')));
+      const ST = { Unspent: 'Harcanabilir', Unconfirmed: 'Onay bekliyor', Locked: 'Kilitli', Spent: 'Harcandı', Reverted: 'Geri alındı' };
+      list.sort((a, b) => b.height - a.height).forEach((o) => {
+        const li = el('li');
+        li.append(el('span', 'u', `${o.value} ツ`), el('span', 'm', `${t(ST[o.status] || o.status)} · ${t('blok {h}', { h: fmtNum(o.height) })}${o.coinbase ? ` · ${t('madencilik')}` : ''}`));
+        li.title = o.commit; ul.append(li);
+      });
+    } catch (x) { err('out-error', E(x)); }
+  });
+});
+
+$('set-export').addEventListener('click', async (e) => {
+  err('set-export-error');
+  await busy(e.currentTarget, async () => {
+    try { $('set-export-note').textContent = t('Kaydedildi: {path}', { path: await invoke('settings_export') }); }
+    catch (x) { err('set-export-error', E(x)); }
+  });
+});
+$('set-import').addEventListener('click', () => { $('file-settings').value = ''; $('file-settings').click(); });
+$('file-settings').addEventListener('change', async () => {
+  const f = $('file-settings').files[0]; if (!f) return;
+  err('set-export-error');
+  try {
+    await invoke('settings_import', { json: await f.text() });
+    state.status = await invoke('status'); fillSettingsForm();
+    applyTheme(state.status.settings.theme); applyPalette(state.status.settings.palette);
+    toast(t('Ayarlar içe aktarıldı'));
+  } catch (x) { err('set-export-error', E(x)); }
+});
+
+// ---- address book (per network, kept in the app settings)
+state.contacts = [];
+async function loadContacts() {
+  try { state.contacts = await invoke('contacts_list'); } catch { state.contacts = []; }
+  return state.contacts;
+}
+async function fillContactSelect() {
+  await loadContacts();
+  const sel = $('s-contact');
+  sel.replaceChildren(el('option', '', t('Adres defterinden seç…')));
+  sel.firstChild.value = '';
+  state.contacts.forEach((c) => { const o = el('option', '', c.name); o.value = c.address; o.title = c.address; sel.append(o); });
+  sel.hidden = !state.contacts.length;
+  syncContactSave();
+}
+function syncContactSave() {
+  const a = $('s-addr').value.trim();
+  const known = state.contacts.find((c) => c.address === a);
+  $('s-contact-save').hidden = !a || !!known || $('s-addr-field').hidden;
+  $('s-contact').value = known ? known.address : '';
+  $('s-contact-row').hidden = $('s-contact').hidden && $('s-contact-save').hidden;
+}
+$('s-contact').addEventListener('change', () => {
+  const a = $('s-contact').value; if (!a) return;
+  $('s-addr').value = a;
+  $('s-addr').dispatchEvent(new Event('input', { bubbles: true }));
+  $('s-amount').focus();
+});
+$('s-addr').addEventListener('input', syncContactSave);
+$('s-contact-save').addEventListener('click', async () => {
+  const address = $('s-addr').value.trim();
+  // An inline name box instead of a browser prompt (prompts block the window).
+  const row = $('s-contact-row');
+  if (!row.querySelector('input')) {
+    const inp = el('input'); inp.placeholder = t('Kişinin adı'); inp.maxLength = 40; inp.id = 's-contact-name';
+    const ok = el('button', 'btn btn-sm btn-primary', t('Kaydet')); ok.type = 'button';
+    ok.addEventListener('click', async () => {
+      try {
+        state.contacts = await invoke('contact_save', { name: inp.value, address });
+        inp.remove(); ok.remove(); toast(t('Adres defterine eklendi')); fillContactSelect();
+      } catch (x) { err('send-error', E(x)); }
+    });
+    row.append(inp, ok); inp.focus();
+  }
+});
+function renderContactList() {
+  const ul = $('ct-list'); ul.replaceChildren();
+  if (!state.contacts.length) { const li = el('li', 'muted', t('Henüz kayıtlı adres yok.')); ul.append(li); return; }
+  state.contacts.forEach((c) => {
+    const li = el('li');
+    li.append(el('span', 'u', c.name), el('span', 'm mono', c.address));
+    const act = el('span', 'act');
+    const rm = el('button', 'btn btn-sm', t('Sil')); rm.type = 'button';
+    rm.addEventListener('click', async () => {
+      try { state.contacts = await invoke('contact_remove', { address: c.address }); renderContactList(); } catch (x) { err('ct-error', E(x)); }
+    });
+    act.append(rm); li.append(act); ul.append(li);
+  });
+}
+$('ct-add').addEventListener('click', async (e) => {
+  err('ct-error');
+  await busy(e.currentTarget, async () => {
+    try {
+      state.contacts = await invoke('contact_save', { name: $('ct-name').value, address: $('ct-addr').value });
+      $('ct-name').value = ''; $('ct-addr').value = ''; renderContactList(); toast(t('Adres defterine eklendi'));
+    } catch (x) { err('ct-error', E(x)); }
+  });
+});
+
+// ---- payment requests (Grin invoices)
+$('r-inv-go').addEventListener('click', async (e) => {
+  err('r-inv-error');
+  const amount = $('r-inv-amount').value.trim();
+  if (!amount) return err('r-inv-error', t('Tutarı yaz.'));
+  await busy(e.currentTarget, async () => {
+    try {
+      const r = await invoke('invoice_create', { amount });
+      $('r-inv-out').value = r.message; $('r-inv-qr').innerHTML = r.qr; $('r-inv-qr').hidden = true;
+      $('r-inv-box').hidden = false; refresh('quick');
+    } catch (x) { err('r-inv-error', E(x)); }
+  });
+});
+let invoiceText = '';
+$('pp-inv-pay').addEventListener('click', async (e) => {
+  err('pp-inv-error');
+  await busy(e.currentTarget, async () => {
+    try {
+      const r = await invoke('invoice_pay', { text: invoiceText, password: $('pp-inv-pass').value || null });
+      $('pp-inv-pass').value = ''; invoiceText = '';
+      $('pp-step-invoice').hidden = true;
+      $('pp-out').value = r.message; $('pp-qr').innerHTML = r.qr; $('pp-qr').hidden = true;
+      $('pp-reply-hint').textContent = t('Bu yanıtı ödeme isteyene geri ver; o tamamlayıp zincire iletince ödeme gerçekleşir. O zamana kadar tutar kilitli kalır.');
+      $('pp-step-reply').hidden = false;
+      refresh();
+    } catch (x) { err('pp-inv-error', E(x)); }
+  });
+});
+
 // ---- paste slatepack
 $('pp-submit').addEventListener('click', async () => {
   err('pp-error');
@@ -2069,6 +2530,18 @@ $('pp-submit').addEventListener('click', async () => {
   if (!text) return err('pp-error', t('Slatepack metnini yapıştır.'));
   await busy($('pp-submit'), async () => {
     try {
+      // A payment request is paid only after the user saw the amount.
+      const inv = await invoke('invoice_read', { text }).catch(() => null);
+      if (inv) {
+        invoiceText = text;
+        $('pp-inv-text').textContent = inv.from
+          ? t('Ödeme isteği: {a} ツ ödemen isteniyor. İsteyen: {from}', { a: inv.amount, from: inv.from })
+          : t('Ödeme isteği: {a} ツ ödemen isteniyor.', { a: inv.amount });
+        $('pp-inv-pass-f').hidden = !state.status.settings.send.confirm_password; $('pp-inv-pass').value = '';
+        err('pp-inv-error');
+        $('pp-step-form').hidden = true; $('pp-step-invoice').hidden = false;
+        return;
+      }
       const r = await invoke('process_slatepack', { text });
       $('pp-step-form').hidden = true;
       if (r.kind === 'reply') {

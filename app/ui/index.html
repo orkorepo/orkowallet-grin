@@ -195,6 +195,8 @@
             Bilgisayarın bozulursa paran yalnızca bu kelimelerle geri gelir. Kimseyle paylaşma, ekran görüntüsü alma, internete kaydetme.
           </div>
           <ol class="words" id="words-grid"></ol>
+          <div class="row"><button class="btn btn-sm" type="button" id="words-copy">Kelimeleri kopyala</button></div>
+          <p class="hint">Kopyalarsan pano kontrol bitince ya da en geç 60 saniye sonra temizlenir. Asıl yedek yine kâğıttır.</p>
           <label class="check"><input type="checkbox" id="words-ok"> Kelimeleri sırasıyla kâğıda yazdım.</label>
           <button class="btn btn-primary btn-lg" id="words-next" type="button" disabled>Devam</button>
         </div>
@@ -202,6 +204,7 @@
           <h2>Kontrol edelim</h2>
           <p class="muted">Yazdığın kâğıda bakarak istenen kelimeleri gir.</p>
           <div id="verify-fields" class="stack"></div>
+          <div class="row"><button class="btn btn-sm" type="button" id="verify-paste">Panodan yapıştır</button></div>
           <p class="error" id="verify-error" role="alert"></p>
           <div class="row">
             <button class="btn" type="button" id="verify-back">Kelimelere dön</button>
@@ -214,11 +217,20 @@
       <section class="screen" data-screen="wallet" hidden>
         <div class="wallet-grid">
           <div class="col-main">
+            <div class="callout warn backup-nag" id="backup-nag" hidden>
+              <strong>Kurtarma ifadeni yedekledin mi?</strong>
+              <span>Bu cüzdanda para var. Cihazın bozulur ya da kaybolursa paran yalnızca kurtarma ifadesiyle geri gelir.</span>
+              <div class="row">
+                <button class="btn btn-sm btn-primary" type="button" data-open="phrase">Kurtarma ifadesini göster</button>
+                <button class="btn btn-sm" type="button" id="backup-nag-ok">Yedekledim</button>
+              </div>
+            </div>
             <div class="card balance">
               <div class="balance-top">
                 <div>
                   <div class="balance-label">Kullanılabilir bakiye</div>
                   <div class="balance-amount"><span id="b-spendable" class="num">–</span> <span class="unit">ツ</span></div>
+                  <div class="balance-fiat" id="b-fiat" hidden></div>
                 </div>
                 <div class="actions">
                   <button class="btn btn-primary" data-open="send" type="button">
@@ -367,6 +379,16 @@
   </div>
 
   <!-- ============================================================ DIALOGS -->
+  <input type="file" id="file-sp" accept=".slatepack,.txt,text/plain" hidden>
+  <input type="file" id="file-qr" accept="image/*" capture="environment" hidden>
+  <input type="file" id="file-settings" accept=".json,application/json" hidden>
+
+  <div class="update-bar" id="update-bar" role="status" hidden>
+    <span id="update-text"></span>
+    <button class="btn btn-sm" type="button" id="update-open">İndirme sayfasını aç</button>
+    <button class="icon-btn" type="button" id="update-x" aria-label="Kapat">✕</button>
+  </div>
+
   <dialog id="dlg-unlock" aria-labelledby="ul-title">
     <form class="dlg" id="ul-form" novalidate>
       <div class="dlg-head"><h2 id="ul-title">Cüzdanı aç</h2><button class="icon-btn" type="button" data-close aria-label="Kapat">✕</button></div>
@@ -390,6 +412,11 @@
           <input id="s-addr" class="mono" spellcheck="false" autocomplete="off" placeholder="grin1…">
           <span class="hint" id="s-addr-hint"></span>
         </label>
+        <div class="row contact-row" id="s-contact-row">
+          <select id="s-contact" aria-label="Adres defteri"><option value="">Adres defterinden seç…</option></select>
+          <button class="btn btn-sm" type="button" id="s-contact-save">Adresi kaydet</button>
+          <button class="btn btn-sm" type="button" data-qr-scan="s-addr">QR'dan oku</button>
+        </div>
         <div id="s-recipient-box" hidden>
           <p class="recipient" id="s-recipient" aria-live="polite"></p>
           <div class="bar" id="s-rbar" hidden><span id="s-rbar-fill"></span></div>
@@ -398,12 +425,22 @@
         <label class="field">Tutar
           <span class="amount-wrap"><input id="s-amount" class="mono" inputmode="decimal" autocomplete="off" placeholder="0.0"><button type="button" class="max-btn" id="s-max" title="Harcanabilir tüm bakiyeyi gönderir; ağ ücreti bu tutardan düşülür.">Maks</button><span class="unit">ツ</span></span>
           <span class="hint"><span>Kullanılabilir</span>: <span id="s-avail" class="num">–</span> ツ · <span>Ağ ücreti otomatik eklenir.</span></span>
+          <span class="hint num" id="s-fiat" hidden></span>
         </label>
         <label class="field" id="s-pass-f" hidden>Parola
           <input type="password" id="s-pass" autocomplete="current-password">
         </label>
         <p class="error" id="send-error" role="alert"></p>
-        <button class="btn btn-primary btn-lg" id="s-submit" type="button">Gönder</button>
+        <button class="btn btn-primary btn-lg" id="s-submit" type="button">Devam</button>
+      </div>
+      <div id="send-step-confirm" hidden>
+        <p class="muted">Göndermeden önce kontrol et:</p>
+        <dl class="kv" id="sc-kv"></dl>
+        <p class="error" id="sc-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" id="sc-back">Geri</button>
+          <button class="btn btn-primary" type="button" id="sc-go">Onayla ve gönder</button>
+        </div>
       </div>
       <div id="send-step-done" hidden>
         <div class="result ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -420,7 +457,7 @@
         <p><strong>1.</strong> <span>Bu Slatepack metnini alıcıya ilet (kopyala ya da QR).</span></p>
         <div class="sp-box">
           <textarea id="sp-out" class="mono" rows="5" readonly></textarea>
-          <div class="row"><button class="btn" type="button" data-copy="sp-out">Kopyala</button><button class="btn" type="button" data-qr-toggle="sp-qr">QR</button></div>
+          <div class="row"><button class="btn" type="button" data-copy="sp-out">Kopyala</button><button class="btn" type="button" data-save-sp="sp-out">Dosyaya kaydet</button><button class="btn" type="button" data-qr-toggle="sp-qr">QR</button></div>
           <div class="qr" id="sp-qr" hidden></div>
         </div>
         <p class="hint">Bu pencereyi kapatırsan İşlemler listesinde bu işleme tıklayarak kaldığın yerden devam edebilirsin.</p>
@@ -446,6 +483,20 @@
       </div>
       <p class="tc-note" id="r-tor"></p>
       <p class="hint">Gönderen Tor kullanamıyorsa sana bir Slatepack metni verir; onu "Slatepack" düğmesiyle işle.</p>
+      <details class="more" id="r-inv">
+        <summary>Belirli bir tutar iste (ödeme isteği)</summary>
+        <p class="hint">Ödeme isteğini (Slatepack metni) ödeyecek kişiye verirsin; o öder ve sana bir yanıt verir. Yanıtı "Slatepack" düğmesiyle işleyince ödeme tamamlanır.</p>
+        <div class="row">
+          <span class="amount-wrap"><input id="r-inv-amount" class="mono" inputmode="decimal" autocomplete="off" placeholder="0.0" aria-label="Tutar"><span class="unit">ツ</span></span>
+          <button class="btn" type="button" id="r-inv-go">İstek oluştur</button>
+        </div>
+        <p class="error" id="r-inv-error" role="alert"></p>
+        <div class="sp-box" id="r-inv-box" hidden>
+          <textarea id="r-inv-out" class="mono" rows="4" readonly></textarea>
+          <div class="row"><button class="btn" type="button" data-copy="r-inv-out">Kopyala</button><button class="btn" type="button" data-save-sp="r-inv-out">Dosyaya kaydet</button><button class="btn" type="button" data-qr-toggle="r-inv-qr">QR</button></div>
+          <div class="qr" id="r-inv-qr" hidden></div>
+        </div>
+      </details>
     </div>
   </dialog>
 
@@ -455,8 +506,23 @@
       <div id="pp-step-form">
         <p class="muted">Sana verilen Slatepack metnini yapıştır. Gelen bir ödemeyse imzalanır; kendi gönderdiğin bir ödemenin yanıtıysa tamamlanıp zincire iletilir.</p>
         <textarea id="pp-in" class="mono" rows="6" spellcheck="false" placeholder="BEGINSLATEPACK. …"></textarea>
+        <div class="row">
+          <button class="btn btn-sm" type="button" data-open-sp="pp-in">Dosyadan aç</button>
+          <button class="btn btn-sm" type="button" data-qr-scan="pp-in">QR'dan oku</button>
+        </div>
         <p class="error" id="pp-error" role="alert"></p>
         <button class="btn btn-primary btn-lg" type="button" id="pp-submit">İşle</button>
+      </div>
+      <div id="pp-step-invoice" hidden>
+        <p class="callout warn" id="pp-inv-text"></p>
+        <label class="field" id="pp-inv-pass-f" hidden>Parola
+          <input type="password" id="pp-inv-pass" autocomplete="current-password">
+        </label>
+        <p class="error" id="pp-inv-error" role="alert"></p>
+        <div class="row">
+          <button class="btn" type="button" data-close>Vazgeç</button>
+          <button class="btn btn-primary" type="button" id="pp-inv-pay">Öde</button>
+        </div>
       </div>
       <div id="pp-step-reply" hidden>
         <div class="result ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -465,7 +531,7 @@
         <p class="hint">Bu pencereyi kapatırsan İşlemler listesinde bu işleme tıklayarak kaldığın yerden devam edebilirsin.</p>
         <div class="sp-box">
           <textarea id="pp-out" class="mono" rows="5" readonly></textarea>
-          <div class="row"><button class="btn" type="button" data-copy="pp-out">Kopyala</button><button class="btn" type="button" data-qr-toggle="pp-qr">QR</button></div>
+          <div class="row"><button class="btn" type="button" data-copy="pp-out">Kopyala</button><button class="btn" type="button" data-save-sp="pp-out">Dosyaya kaydet</button><button class="btn" type="button" data-qr-toggle="pp-qr">QR</button></div>
           <div class="qr" id="pp-qr" hidden></div>
         </div>
       </div>
@@ -481,6 +547,12 @@
       <div class="dlg-head"><h2 id="tx-title">İşlem</h2><button class="icon-btn" type="button" data-close aria-label="Kapat">✕</button></div>
       <dl class="kv" id="tx-kv"></dl>
       <details class="more" id="tx-more" hidden><summary>Ayrıntılar</summary><dl class="kv" id="tx-kv2"></dl></details>
+      <div id="tx-note-box" hidden>
+        <label class="field">Not (yalnızca bu cihazda saklanır)
+          <textarea id="tx-note" rows="2" maxlength="300" spellcheck="true"></textarea>
+        </label>
+        <div class="row"><button class="btn btn-sm" type="button" id="tx-note-save">Notu kaydet</button></div>
+      </div>
       <div class="sp-box" id="tx-proof-box" hidden>
         <textarea id="tx-proof" class="mono" rows="6" readonly></textarea>
         <div class="row"><button class="btn" type="button" data-copy="tx-proof">Kanıtı kopyala</button></div>
@@ -491,7 +563,7 @@
           <p><strong id="tx-sp-saved-l"></strong></p>
           <div class="sp-box">
             <textarea id="tx-sp-out" class="mono" rows="4" readonly></textarea>
-            <div class="row"><button class="btn" type="button" data-copy="tx-sp-out">Kopyala</button><button class="btn" type="button" data-qr-toggle="tx-sp-qr">QR</button></div>
+            <div class="row"><button class="btn" type="button" data-copy="tx-sp-out">Kopyala</button><button class="btn" type="button" data-save-sp="tx-sp-out">Dosyaya kaydet</button><button class="btn" type="button" data-qr-toggle="tx-sp-qr">QR</button></div>
             <div class="qr" id="tx-sp-qr" hidden></div>
           </div>
         </div>
@@ -544,6 +616,40 @@
       <div class="dlg-actions">
         <button class="btn" type="button" id="cl-quit">Tamamen kapat</button>
         <button class="btn btn-primary" type="button" id="cl-min">Küçült</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-nodestart" aria-labelledby="ns-title">
+    <form class="dlg" id="ns-form" novalidate>
+      <div class="dlg-head"><h2 id="ns-title">Kendi node'unu çalıştır</h2><button class="icon-btn" type="button" data-close aria-label="Kapat">✕</button></div>
+      <p class="muted">Gömülü node Grin zincirini bu bilgisayara indirir; sonra cüzdanın kimseye sormadan çalışır. Nasıl başlasın?</p>
+      <div class="opt-cards" role="radiogroup" aria-label="Eşitleme yolu">
+        <label class="opt-card"><input type="radio" name="nsmode" value="p2p" checked><span><b>Zincirden eşitle</b><small>Her şeyi node kendisi indirir ve doğrular. En bağımsız yol; yavaş bilgisayarda saatler sürebilir.</small></span></label>
+        <label class="opt-card" id="ns-fast-card"><input type="radio" name="nsmode" value="fast"><span><b>Anlık görüntüden hızlı eşitle</b><small>Topluluk sunucularından yakın tarihli bir zincir görüntüsü indirir (yaklaşık 4–6 GB, sağlama toplamıyla doğrulanır); node yalnızca son birkaç günü tamamlar.</small></span></label>
+      </div>
+      <p class="callout" id="ns-has-data" hidden>Bu klasörde zincir verisi var. Zincirden eşitleme kaldığı yerden devam eder; hızlı eşitleme onun yerine yenisini koyar.</p>
+      <fieldset id="ns-dir-box">
+        <legend>Zincir verisinin klasörü</legend>
+        <p class="mono hint" id="ns-dir"></p>
+        <p class="hint" id="ns-free"></p>
+        <div class="row">
+          <input id="ns-dir-new" class="mono" spellcheck="false" autocomplete="off" placeholder="D:\GrinNode">
+          <button class="btn" type="button" id="ns-dir-pick">Seç…</button>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="ns-dir-set">Bu klasörü kullan</button>
+          <button class="btn" type="button" id="ns-dir-move" hidden>Mevcut veriyi buraya taşı</button>
+          <button class="btn" type="button" id="ns-dir-default">Varsayılan</button>
+        </div>
+        <div class="bar" id="ns-move-bar" hidden><span id="ns-move-fill"></span></div>
+        <p class="hint" id="ns-move-state"></p>
+        <p class="hint">Ana ağda birkaç GB yer gerekir. "Bu klasörü kullan" eski veriyi olduğu yerde bırakır; "Mevcut veriyi buraya taşı" onu yeni klasöre taşır, yeniden indirmek gerekmez.</p>
+      </fieldset>
+      <p class="error" id="ns-error" role="alert"></p>
+      <div class="dlg-actions">
+        <button class="btn" type="button" data-close>Vazgeç</button>
+        <button class="btn btn-primary" type="submit" id="ns-go">Başlat</button>
       </div>
     </form>
   </dialog>
@@ -622,6 +728,46 @@
                 <option value="ru">Русский</option>
                 <option value="zh">简体中文</option>
               </select>
+            </fieldset>
+            <fieldset>
+              <legend>Bakiye karşılığı</legend>
+              <select id="set-price">
+                <option value="off">Gösterme</option>
+                <option value="btc">BTC</option>
+                <option value="usdt">USDT</option>
+              </select>
+              <p class="hint">Açıkken kullanılabilir bakiyenin altında yaklaşık BTC ya da USDT karşılığı görünür (yalnızca ana ağ). Fiyat Orkoswap'taki son işlemden alınır (orkoswap.io/api/v1/ticker, en fazla 5 dakikada bir sorulur); bu sunucu isteği görür.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Güncellemeler</legend>
+              <label class="check"><input type="checkbox" id="set-update"> Açılışta yeni sürüm var mı diye GitHub'a sor</label>
+              <p class="hint">Yalnızca haber verir; hiçbir şey kendiliğinden indirilmez ya da kurulmaz. Açıkken GitHub isteği görür.</p>
+            </fieldset>
+            <fieldset>
+              <legend>Adres defteri</legend>
+              <ul class="node-list" id="ct-list"></ul>
+              <div class="row">
+                <input id="ct-name" autocomplete="off" maxlength="40" placeholder="Ad" aria-label="Ad">
+                <input id="ct-addr" class="mono" spellcheck="false" autocomplete="off" placeholder="grin1…" aria-label="Adres">
+                <button class="btn" type="button" id="ct-add">Ekle</button>
+              </div>
+              <p class="error" id="ct-error" role="alert"></p>
+            </fieldset>
+            <fieldset id="links-box">
+              <legend>grin: bağlantıları</legend>
+              <label class="check"><input type="checkbox" id="set-links"> Bir sitedeki grin: ödeme bağlantısı OrkoWallet'ı açsın</label>
+              <p class="hint">Bağlantıya tıklayınca Gönder ekranı adres ve tutarla dolu açılır; göndermeden önce yine onay istenir. Yalnızca Windows'ta, bu kullanıcı için kaydedilir.</p>
+              <p class="error" id="links-error" role="alert"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Ayarları yedekle</legend>
+              <p class="hint hint-top">Adres defteri, işlem notları, node listesi ve tercihler tek dosyada. Anahtar ve parola içermez; cüzdanın kendisini yedeklemez.</p>
+              <div class="row">
+                <button class="btn" type="button" id="set-export">Dışa aktar</button>
+                <button class="btn" type="button" id="set-import">İçe aktar</button>
+              </div>
+              <p class="hint" id="set-export-note"></p>
+              <p class="error" id="set-export-error" role="alert"></p>
             </fieldset>
             <fieldset>
               <legend>Görünüm</legend>
@@ -803,6 +949,9 @@
               <legend>Gömülü node</legend>
               <label class="check"><input type="checkbox" id="nd-auto"> Uygulama açılınca gömülü node'u başlat</label>
               <label class="check"><input type="checkbox" id="nd-archive"> Arşiv modu (tüm geçmiş, çok daha fazla disk)</label>
+              <label class="check"><input type="checkbox" id="nd-public"> Node'umu paylaş: başkalarının cüzdanları da kullanabilsin (ağa yardım)</label>
+              <p class="hint">Açıkken node'un cüzdan bağlantı noktası (Foreign API, ana ağda 3413) bu bilgisayarın tüm ağ bağlantılarında dinler. İnternetten erişilebilmesi için modem/güvenlik duvarında bu portun açık olması gerekir. Yönetim kısmı (Owner API) parolayla korunur.</p>
+              <label class="check"><input type="checkbox" id="nd-light"> Hafif mod: daha az eş, daha az bellek, işlemci ve bant genişliği (küçük bilgisayarlar için)</label>
               <label class="field">Ek eşler (her satıra host:port)
                 <textarea id="nd-peers" class="mono" rows="3" spellcheck="false"></textarea>
               </label>
@@ -838,6 +987,49 @@
                   <button class="btn" type="button" id="set-csv">İşlemleri CSV olarak aktar</button>
                 </div>
                 <p class="hint" id="set-backup-note"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Görüntüleme anahtarı</legend>
+                <p class="hint hint-top">Bu anahtarla bakiyen ve gelen paralar görülebilir ama harcanamaz. Örneğin bu cüzdanı başka bir cihazdan yalnızca izlemek için. Kime verirsen tüm tutarlarını görür.</p>
+                <div class="row">
+                  <input type="password" id="vk-pass" autocomplete="current-password" placeholder="Parola" aria-label="Parola">
+                  <button class="btn" type="button" id="vk-show">Anahtarı göster</button>
+                </div>
+                <div class="sp-box" id="vk-box" hidden>
+                  <textarea id="vk-out" class="mono" rows="2" readonly></textarea>
+                  <div class="row"><button class="btn" type="button" data-copy="vk-out">Kopyala</button></div>
+                </div>
+                <p class="error" id="vk-error" role="alert"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Başka bir cüzdanı izle</legend>
+                <p class="hint hint-top">Bir görüntüleme anahtarının bakiyesini zincirden okur (yalnızca görmek için). Tüm zinciri taradığı için birkaç dakika sürebilir.</p>
+                <input id="vw-key" class="mono" spellcheck="false" autocomplete="off" placeholder="64 karakterlik anahtar" aria-label="Görüntüleme anahtarı">
+                <div class="row">
+                  <select id="vw-since" aria-label="Taramanın başlangıcı"></select>
+                  <button class="btn" type="button" id="vw-go">Tara</button>
+                </div>
+                <p class="hint" id="vw-result"></p>
+                <ul class="node-list" id="vw-list"></ul>
+                <p class="error" id="vw-error" role="alert"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Ödeme kanıtını doğrula</legend>
+                <p class="hint hint-top">Birinin sana verdiği ödeme kanıtını yapıştır: işlemin zincirde olduğu ve imzaların geçerli olduğu kontrol edilir.</p>
+                <textarea id="pv-in" class="mono" rows="4" spellcheck="false" placeholder="{ &quot;amount&quot;: … }" aria-label="Ödeme kanıtı"></textarea>
+                <div class="row"><button class="btn" type="button" id="pv-go">Doğrula</button></div>
+                <p class="callout" id="pv-result" hidden></p>
+                <p class="error" id="pv-error" role="alert"></p>
+              </fieldset>
+              <fieldset>
+                <legend>Çıktılar (paranın parçaları)</legend>
+                <p class="hint hint-top">Cüzdandaki her bir çıktı: tutarı, bloğu ve durumu.</p>
+                <div class="row">
+                  <label class="check"><input type="checkbox" id="out-spent"> Harcananları da göster</label>
+                  <button class="btn" type="button" id="out-go">Çıktıları göster</button>
+                </div>
+                <ul class="node-list out-list" id="out-list"></ul>
+                <p class="error" id="out-error" role="alert"></p>
               </fieldset>
             </div>
             <p class="muted no-wallet">Yedeklemek için önce bir cüzdan aç.</p>

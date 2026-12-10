@@ -158,6 +158,7 @@ legend { font-weight: 650; padding: 0; margin-bottom: var(--sp-1); }
 .balance-amount { font-size: 2.4rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; word-break: break-all; }
 .balance-amount .num { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .balance-amount .unit { color: var(--text-faint); font-weight: 600; font-size: 1.4rem; }
+.balance-fiat { color: var(--text-dim); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .balance-sub { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .balance-sub div { padding: 8px 10px; border-radius: var(--radius); background: var(--bg-2); }
 .balance-sub dt { font-size: var(--fs-xs); color: var(--text-faint); }
@@ -959,3 +960,12 @@ fieldset { min-width: 0; }
 .ptr.ready { color: var(--accent); border-color: var(--accent); }
 .ptr.spin { transform: translateY(40px) !important; color: var(--accent); }
 .ptr.spin svg { animation: spin .8s linear infinite; }
+
+/* address book row in Send, backup reminder, update notice */
+.contact-row select { flex: 1; min-width: 0; }
+.backup-nag { margin-bottom: 12px; display: grid; gap: 6px; }
+.backup-nag .row { margin-top: 4px; }
+.update-bar { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--bg-3); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: var(--fs-sm); max-width: calc(100vw - 32px); }
+.update-bar[hidden] { display: none; }
+.tx-note { color: var(--text-dim); font-style: italic; }
+@media (max-width: 720px) { .update-bar { left: 16px; bottom: calc(var(--nav-h) + var(--safe-b) + 14px); } }

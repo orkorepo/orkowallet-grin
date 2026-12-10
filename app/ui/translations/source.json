@@ -2546,5 +2546,657 @@
  {
   "tr": "Ana hesap listeden kaldırılamaz.",
   "en": "The main account cannot be removed from the list."
+ },
+ {
+  "tr": "Ayrıntılar",
+  "en": "Details"
+ },
+ {
+  "tr": "Zincir taramasıyla bulundu. Tarama yalnızca şu an sahip olduğun parayı görür; giden ödemeler yalnızca onları yapan cihazda listelenir.",
+  "en": "Found by scanning the chain. A scan only sees the money you hold now; payments you sent are listed only on the device that made them."
+ },
+ {
+  "tr": "Bu para başka bir cihazda (aynı kurtarma ifadesiyle) harcandı. Alıcı, ağ ücreti ve tam tarih yalnızca o cihazda kayıtlı. Kalan para üstü bu cüzdana döndüyse ayrıca “Taramayla bulundu” olarak görünür.",
+  "en": "This money was spent on another device (same recovery phrase). The recipient, fee and exact date are only stored on that device. If change came back to this wallet it also shows up as “Found by scan”."
+ },
+ {
+  "tr": "Parmak izi",
+  "en": "Fingerprint"
+ },
+ {
+  "tr": "Cüzdanı parmak iziyle aç",
+  "en": "Open the wallet with my fingerprint"
+ },
+ {
+  "tr": "Parolan telefonun güvenli donanımında şifreli saklanır; parmak iziyle açılır. Parola her zaman çalışmaya devam eder, yeni bir parmak izi eklersen bu özellik kendiliğinden kapanır.",
+  "en": "Your password is kept encrypted in the phone's secure hardware and released by your fingerprint. The password always keeps working; if you add a new fingerprint to the phone, this switches itself off."
+ },
+ {
+  "tr": "Onay için parolan",
+  "en": "Your password, to confirm"
+ },
+ {
+  "tr": "Parmak iziyle aç",
+  "en": "Open with fingerprint"
+ },
+ {
+  "tr": "Parolayı kullan",
+  "en": "Use password"
+ },
+ {
+  "tr": "Parmak izini onayla",
+  "en": "Confirm your fingerprint"
+ },
+ {
+  "tr": "Parmak izi açıldı",
+  "en": "Fingerprint unlock is on"
+ },
+ {
+  "tr": "Parmak izi açılamadı",
+  "en": "Fingerprint unlock could not be turned on"
+ },
+ {
+  "tr": "Parmak izi kapatıldı",
+  "en": "Fingerprint unlock is off"
+ },
+ {
+  "tr": "Parmak izi kapatıldı: parola değişmiş. Parolayı yaz.",
+  "en": "Fingerprint unlock switched off: the password was changed. Type the password."
+ },
+ {
+  "tr": "Hızlı eşitleme",
+  "en": "Fast sync"
+ },
+ {
+  "tr": "İsteğe bağlı. Zinciri baştan eşitlemek yerine topluluk sunucularının yayınladığı yakın tarihli bir anlık görüntüyü indirir (yaklaşık 4–6 GB, Wi-Fi önerilir); node yalnızca son birkaç günü tamamlar. Dosya, sunucunun yayınladığı sağlama toplamıyla doğrulanır. Normal eşitleme her zaman çalışır ve varsayılan olarak o kullanılır. Bu işlem node durduğunda başlar ve yarım kalmış zincir verisinin yerine geçer.",
+  "en": "Optional. Instead of syncing the chain from scratch, it downloads a recent snapshot published by community servers (about 4–6 GB, Wi-Fi recommended); the node then only catches up the last few days. The file is checked against the checksum the server publishes. The normal sync always works and is what is used by default. This starts while the node is stopped and replaces a half-synced chain."
+ },
+ {
+  "tr": "Anlık görüntüden indir",
+  "en": "Download from a snapshot"
+ },
+ {
+  "tr": "Durdur",
+  "en": "Stop"
+ },
+ {
+  "tr": "Sunucular kontrol ediliyor…",
+  "en": "Checking servers…"
+ },
+ {
+  "tr": "İndiriliyor: {a} / {b} GB ({host})",
+  "en": "Downloading: {a} / {b} GB ({host})"
+ },
+ {
+  "tr": "Açılıyor… %{p}",
+  "en": "Unpacking… {p}%"
+ },
+ {
+  "tr": "Yerleştiriliyor…",
+  "en": "Putting it in place…"
+ },
+ {
+  "tr": "Hazır. Node başlatıldı, son blokları tamamlıyor.",
+  "en": "Ready. The node has started and is catching up the last blocks."
+ },
+ {
+  "tr": "Durduruldu. Tekrar başlatırsan kaldığı yerden devam eder.",
+  "en": "Stopped. If you start it again it carries on where it left off."
+ },
+ {
+  "tr": "Olmadı: {e}. Normal eşitleme etkilenmedi.",
+  "en": "Did not work: {e}. The normal sync is not affected."
+ },
+ {
+  "tr": "Emin misin? Tekrar dokun",
+  "en": "Sure? Tap again"
+ },
+ {
+  "tr": "Yalnızca işlemi yapan cihazda kayıtlı",
+  "en": "Only recorded on the device that made the transaction"
+ },
+ {
+  "tr": "Gömülü node Grin zincirini bu bilgisayara indirir; sonra cüzdanın kimseye sormadan çalışır. Nasıl başlasın?",
+  "en": "The built-in node downloads the Grin chain to this computer; after that your wallet works without asking anyone. How should it start?"
+ },
+ {
+  "tr": "Eşitleme yolu",
+  "en": "Sync method"
+ },
+ {
+  "tr": "Zincirden eşitle",
+  "en": "Sync from the chain"
+ },
+ {
+  "tr": "Her şeyi node kendisi indirir ve doğrular. En bağımsız yol; yavaş bilgisayarda saatler sürebilir.",
+  "en": "The node downloads and verifies everything itself. The most independent way; on a slow computer it can take hours."
+ },
+ {
+  "tr": "Anlık görüntüden hızlı eşitle",
+  "en": "Fast sync from a snapshot"
+ },
+ {
+  "tr": "Topluluk sunucularından yakın tarihli bir zincir görüntüsü indirir (yaklaşık 4–6 GB, sağlama toplamıyla doğrulanır); node yalnızca son birkaç günü tamamlar.",
+  "en": "Downloads a recent chain snapshot from community servers (about 4–6 GB, checked against its checksum); the node only catches up the last few days."
+ },
+ {
+  "tr": "Bu klasörde zincir verisi var. Zincirden eşitleme kaldığı yerden devam eder; hızlı eşitleme onun yerine yenisini koyar.",
+  "en": "This folder already has chain data. Syncing from the chain continues where it stopped; fast sync replaces it with a new one."
+ },
+ {
+  "tr": "Zincir verisinin klasörü",
+  "en": "Chain data folder"
+ },
+ {
+  "tr": "Varsayılan",
+  "en": "Default"
+ },
+ {
+  "tr": "Başlat",
+  "en": "Start"
+ },
+ {
+  "tr": "Ana ağda birkaç GB yer gerekir. Başka bir klasör seçersen eski klasördeki veri olduğu gibi kalır; istersen sen silebilirsin.",
+  "en": "Mainnet needs a few GB of space. If you choose another folder, the data in the old one stays as it is; you can delete it yourself if you like."
+ },
+ {
+  "tr": "Boş alan: {gb} GB",
+  "en": "Free space: {gb} GB"
+ },
+ {
+  "tr": "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.",
+  "en": "Fast sync started; you can follow it in Settings › Node."
+ },
+ {
+  "tr": "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)",
+  "en": "Node is stopping… {n} s (it finishes its current step so the chain data stays intact; on a slow computer this can take a few minutes)"
+ },
+ {
+  "tr": "Hazırlanıyor… (çalışan node önce kapatılır)",
+  "en": "Preparing… (a running node is stopped first)"
+ },
+ {
+  "tr": "Kelimeleri kopyala",
+  "en": "Copy the words"
+ },
+ {
+  "tr": "Kopyalarsan pano kontrol bitince ya da en geç 60 saniye sonra temizlenir. Asıl yedek yine kâğıttır.",
+  "en": "If you copy them, the clipboard is cleared once the check is done, or after 60 seconds at the latest. Paper is still the real backup."
+ },
+ {
+  "tr": "Panodan yapıştır",
+  "en": "Paste from clipboard"
+ },
+ {
+  "tr": "Kopyalandı; pano 60 saniye içinde temizlenecek.",
+  "en": "Copied; the clipboard will be cleared within 60 seconds."
+ },
+ {
+  "tr": "Kopyalanamadı; kelimeleri kâğıda yaz.",
+  "en": "Could not copy; write the words on paper."
+ },
+ {
+  "tr": "Panoya erişilemedi; kelimeleri elle yaz.",
+  "en": "Could not read the clipboard; type the words."
+ },
+ {
+  "tr": "Panodaki metin {n} kelime; bu ifade {m} kelime.",
+  "en": "The clipboard has {n} words; this phrase has {m}."
+ },
+ {
+  "tr": "Bakiye karşılığı",
+  "en": "Balance equivalent"
+ },
+ {
+  "tr": "Gösterme",
+  "en": "Don't show"
+ },
+ {
+  "tr": "Açıkken kullanılabilir bakiyenin altında yaklaşık BTC ya da USDT karşılığı görünür (yalnızca ana ağ). Fiyat Orkoswap'taki son işlemden alınır (orkoswap.io/api/v1/ticker, en fazla 5 dakikada bir sorulur); bu sunucu isteği görür.",
+  "en": "When on, the approximate BTC or USDT value appears under the spendable balance (mainnet only). The price is the last trade on Orkoswap (orkoswap.io/api/v1/ticker, asked at most every 5 minutes); that server sees the request."
+ },
+ {
+  "tr": "1 GRIN = {p} {c} · Orkoswap son işlem · {time}",
+  "en": "1 GRIN = {p} {c} · last trade on Orkoswap · {time}"
+ },
+ {
+  "tr": "Bu cihazda node klasörü değiştirilemez.",
+  "en": "The node folder cannot be changed on this device."
+ },
+ {
+  "tr": "Önce gömülü node'u durdur.",
+  "en": "Stop the built-in node first."
+ },
+ {
+  "tr": "Tam bir klasör yolu yaz (ör. D:\\GrinNode).",
+  "en": "Type a full folder path (e.g. D:\\GrinNode)."
+ },
+ {
+  "tr": "Klasör oluşturulamadı: {e}",
+  "en": "Could not create the folder: {e}"
+ },
+ {
+  "tr": "Bu klasöre yazılamıyor: {e}",
+  "en": "Cannot write to this folder: {e}"
+ },
+ {
+  "tr": "Hızlı eşitleme zaten çalışıyor.",
+  "en": "Fast sync is already running."
+ },
+ {
+  "tr": "Yeni sürüm çıktı: {v}",
+  "en": "A new version is out: {v}"
+ },
+ {
+  "tr": "(son 24 saatte işlem yok)",
+  "en": "(no trades in the last 24 hours)"
+ },
+ {
+  "tr": "bu adım için yaklaşık {h} sa {m} dk kaldı",
+  "en": "about {h} h {m} min left for this step"
+ },
+ {
+  "tr": "bu adım için yaklaşık {m} dk kaldı",
+  "en": "about {m} min left for this step"
+ },
+ {
+  "tr": "Taşınıyor: {a} / {b} GB",
+  "en": "Moving: {a} / {b} GB"
+ },
+ {
+  "tr": "Taşındı. Node artık yeni klasörü kullanıyor.",
+  "en": "Moved. The node now uses the new folder."
+ },
+ {
+  "tr": "Adres defterinden seç…",
+  "en": "Pick from the address book…"
+ },
+ {
+  "tr": "Kişinin adı",
+  "en": "Contact name"
+ },
+ {
+  "tr": "Adres defterine eklendi",
+  "en": "Added to the address book"
+ },
+ {
+  "tr": "Henüz kayıtlı adres yok.",
+  "en": "No saved addresses yet."
+ },
+ {
+  "tr": "Tutarı yaz.",
+  "en": "Enter the amount."
+ },
+ {
+  "tr": "Bu yanıtı ödeme isteyene geri ver; o tamamlayıp zincire iletince ödeme gerçekleşir. O zamana kadar tutar kilitli kalır.",
+  "en": "Give this reply back to whoever asked for the payment; the payment happens once they finish it and send it to the chain. Until then the amount stays locked."
+ },
+ {
+  "tr": "Ödeme isteği: {a} ツ ödemen isteniyor. İsteyen: {from}",
+  "en": "Payment request: you are asked to pay {a} ツ. Requested by: {from}"
+ },
+ {
+  "tr": "Ödeme isteği: {a} ツ ödemen isteniyor.",
+  "en": "Payment request: you are asked to pay {a} ツ."
+ },
+ {
+  "tr": "Kurtarma ifadeni yedekledin mi?",
+  "en": "Have you backed up your recovery phrase?"
+ },
+ {
+  "tr": "Bu cüzdanda para var. Cihazın bozulur ya da kaybolursa paran yalnızca kurtarma ifadesiyle geri gelir.",
+  "en": "This wallet holds money. If your device breaks or is lost, only the recovery phrase brings it back."
+ },
+ {
+  "tr": "Yedekledim",
+  "en": "I have backed it up"
+ },
+ {
+  "tr": "İndirme sayfasını aç",
+  "en": "Open the download page"
+ },
+ {
+  "tr": "Adresi kaydet",
+  "en": "Save address"
+ },
+ {
+  "tr": "Belirli bir tutar iste (ödeme isteği)",
+  "en": "Ask for a set amount (payment request)"
+ },
+ {
+  "tr": "Ödeme isteğini (Slatepack metni) ödeyecek kişiye verirsin; o öder ve sana bir yanıt verir. Yanıtı \"Slatepack\" düğmesiyle işleyince ödeme tamamlanır.",
+  "en": "You give the payment request (a Slatepack text) to the person who will pay; they pay and give you a reply. Process the reply with the \"Slatepack\" button and the payment is complete."
+ },
+ {
+  "tr": "İstek oluştur",
+  "en": "Create request"
+ },
+ {
+  "tr": "Öde",
+  "en": "Pay"
+ },
+ {
+  "tr": "Not (yalnızca bu cihazda saklanır)",
+  "en": "Note (kept on this device only)"
+ },
+ {
+  "tr": "Notu kaydet",
+  "en": "Save note"
+ },
+ {
+  "tr": "Seç…",
+  "en": "Choose…"
+ },
+ {
+  "tr": "Bu klasörü kullan",
+  "en": "Use this folder"
+ },
+ {
+  "tr": "Mevcut veriyi buraya taşı",
+  "en": "Move the existing data here"
+ },
+ {
+  "tr": "Ana ağda birkaç GB yer gerekir. \"Bu klasörü kullan\" eski veriyi olduğu yerde bırakır; \"Mevcut veriyi buraya taşı\" onu yeni klasöre taşır, yeniden indirmek gerekmez.",
+  "en": "Mainnet needs a few GB of space. \"Use this folder\" leaves the old data where it is; \"Move the existing data here\" moves it to the new folder, so nothing has to be downloaded again."
+ },
+ {
+  "tr": "Güncellemeler",
+  "en": "Updates"
+ },
+ {
+  "tr": "Açılışta yeni sürüm var mı diye GitHub'a sor",
+  "en": "Ask GitHub at start whether a new version is out"
+ },
+ {
+  "tr": "Yalnızca haber verir; hiçbir şey kendiliğinden indirilmez ya da kurulmaz. Açıkken GitHub isteği görür.",
+  "en": "It only tells you; nothing is downloaded or installed by itself. When on, GitHub sees the request."
+ },
+ {
+  "tr": "Adres defteri",
+  "en": "Address book"
+ },
+ {
+  "tr": "Hafif mod: daha az eş, daha az bellek, işlemci ve bant genişliği (küçük bilgisayarlar için)",
+  "en": "Light mode: fewer peers, less memory, CPU and bandwidth (for small computers)"
+ },
+ {
+  "tr": "Ad",
+  "en": "Name"
+ },
+ {
+  "tr": "Adres",
+  "en": "Address"
+ },
+ {
+  "tr": "Kişiye bir ad ver.",
+  "en": "Give the contact a name."
+ },
+ {
+  "tr": "Adres defteri dolu (500 kişi).",
+  "en": "The address book is full (500 contacts)."
+ },
+ {
+  "tr": "Zincir verisi zaten bu klasörde.",
+  "en": "The chain data is already in this folder."
+ },
+ {
+  "tr": "Hedef klasörde zaten zincir verisi var.",
+  "en": "The target folder already has chain data."
+ },
+ {
+  "tr": "Hedefte yeterli yer yok: {a} GB gerekli, {b} GB boş.",
+  "en": "Not enough space at the target: {a} GB needed, {b} GB free."
+ },
+ {
+  "tr": "Taşınamadı: {e}",
+  "en": "Could not move: {e}"
+ },
+ {
+  "tr": "Zincir verisi taşınıyor; bitince başlat.",
+  "en": "The chain data is being moved; start once it is done."
+ },
+ {
+  "tr": "Slatepack metnini alan kişi",
+  "en": "Whoever gets the Slatepack text"
+ },
+ {
+  "tr": "Alıcı",
+  "en": "Recipient"
+ },
+ {
+  "tr": "Yöntem",
+  "en": "Method"
+ },
+ {
+  "tr": "Cüzdandan çıkacak toplam",
+  "en": "Total leaving the wallet"
+ },
+ {
+  "tr": "Göndermeden önce kontrol et:",
+  "en": "Check before sending:"
+ },
+ {
+  "tr": "Onayla ve gönder",
+  "en": "Confirm and send"
+ },
+ {
+  "tr": "Kaydedildi: {path}",
+  "en": "Saved: {path}"
+ },
+ {
+  "tr": "Dosyaya kaydet",
+  "en": "Save to file"
+ },
+ {
+  "tr": "Dosyadan aç",
+  "en": "Open from file"
+ },
+ {
+  "tr": "QR'dan oku",
+  "en": "Read from QR"
+ },
+ {
+  "tr": "Dosya çok büyük.",
+  "en": "The file is too large."
+ },
+ {
+  "tr": "Bu dosyada Slatepack metni yok.",
+  "en": "This file has no Slatepack text."
+ },
+ {
+  "tr": "QR kodda Grin adresi yok.",
+  "en": "The QR code has no Grin address."
+ },
+ {
+  "tr": "QR kod okundu",
+  "en": "QR code read"
+ },
+ {
+  "tr": "Ödeme bağlantısı için önce cüzdanını aç.",
+  "en": "Open your wallet first to use the payment link."
+ },
+ {
+  "tr": "Görüntüleme anahtarı 64 karakter (0-9, a-f) olmalı.",
+  "en": "A view key is 64 characters (0-9, a-f)."
+ },
+ {
+  "tr": "Taranıyor… birkaç dakika sürebilir.",
+  "en": "Scanning… this can take a few minutes."
+ },
+ {
+  "tr": "Bakiye: {a} ツ · {n} çıktı",
+  "en": "Balance: {a} ツ · {n} outputs"
+ },
+ {
+  "tr": "blok {h}",
+  "en": "block {h}"
+ },
+ {
+  "tr": "madencilik",
+  "en": "mining"
+ },
+ {
+  "tr": "Ödeme kanıtını yapıştır.",
+  "en": "Paste the payment proof."
+ },
+ {
+  "tr": "Bu ödemeyi bu cüzdan gönderdi.",
+  "en": "This wallet sent this payment."
+ },
+ {
+  "tr": "Bu ödemeyi bu cüzdan aldı.",
+  "en": "This wallet received this payment."
+ },
+ {
+  "tr": "Geçerli: {a} ツ, {from} adresinden {to} adresine; işlem zincirde.",
+  "en": "Valid: {a} ツ from {from} to {to}; the transaction is on the chain."
+ },
+ {
+  "tr": "Kanıt geçersiz ya da işlem zincirde bulunamadı: {e}",
+  "en": "The proof is not valid or the transaction is not on the chain: {e}"
+ },
+ {
+  "tr": "Çıktı yok.",
+  "en": "No outputs."
+ },
+ {
+  "tr": "Harcanabilir",
+  "en": "Spendable"
+ },
+ {
+  "tr": "Harcandı",
+  "en": "Spent"
+ },
+ {
+  "tr": "Geri alındı",
+  "en": "Reverted"
+ },
+ {
+  "tr": "Ayarlar içe aktarıldı",
+  "en": "Settings imported"
+ },
+ {
+  "tr": "grin: bağlantıları",
+  "en": "grin: links"
+ },
+ {
+  "tr": "Bir sitedeki grin: ödeme bağlantısı OrkoWallet'ı açsın",
+  "en": "Let grin: payment links on websites open OrkoWallet"
+ },
+ {
+  "tr": "Bağlantıya tıklayınca Gönder ekranı adres ve tutarla dolu açılır; göndermeden önce yine onay istenir. Yalnızca Windows'ta, bu kullanıcı için kaydedilir.",
+  "en": "Clicking such a link opens the Send screen with the address and amount filled in; you still confirm before anything is sent. Windows only, registered for this user."
+ },
+ {
+  "tr": "Ayarları yedekle",
+  "en": "Back up settings"
+ },
+ {
+  "tr": "Adres defteri, işlem notları, node listesi ve tercihler tek dosyada. Anahtar ve parola içermez; cüzdanın kendisini yedeklemez.",
+  "en": "Address book, transaction notes, node list and preferences in one file. It contains no keys or passwords and does not back up the wallet itself."
+ },
+ {
+  "tr": "Dışa aktar",
+  "en": "Export"
+ },
+ {
+  "tr": "Node'umu paylaş: başkalarının cüzdanları da kullanabilsin (ağa yardım)",
+  "en": "Share my node: let other people's wallets use it (help the network)"
+ },
+ {
+  "tr": "Açıkken node'un cüzdan bağlantı noktası (Foreign API, ana ağda 3413) bu bilgisayarın tüm ağ bağlantılarında dinler. İnternetten erişilebilmesi için modem/güvenlik duvarında bu portun açık olması gerekir. Yönetim kısmı (Owner API) parolayla korunur.",
+  "en": "When on, the node's wallet port (Foreign API, 3413 on mainnet) listens on all network connections of this computer. To reach it from the internet, the port must be open in your router/firewall. The management part (Owner API) is password protected."
+ },
+ {
+  "tr": "Görüntüleme anahtarı",
+  "en": "View key"
+ },
+ {
+  "tr": "Bu anahtarla bakiyen ve gelen paralar görülebilir ama harcanamaz. Örneğin bu cüzdanı başka bir cihazdan yalnızca izlemek için. Kime verirsen tüm tutarlarını görür.",
+  "en": "With this key your balance and incoming money can be seen but not spent, for example to watch this wallet from another device. Whoever gets it sees all your amounts."
+ },
+ {
+  "tr": "Anahtarı göster",
+  "en": "Show key"
+ },
+ {
+  "tr": "Başka bir cüzdanı izle",
+  "en": "Watch another wallet"
+ },
+ {
+  "tr": "Bir görüntüleme anahtarının bakiyesini zincirden okur (yalnızca görmek için). Tüm zinciri taradığı için birkaç dakika sürebilir.",
+  "en": "Reads the balance of a view key from the chain (view only). It scans the whole chain, so it can take a few minutes."
+ },
+ {
+  "tr": "64 karakterlik anahtar",
+  "en": "64-character key"
+ },
+ {
+  "tr": "Taramanın başlangıcı",
+  "en": "Scan start"
+ },
+ {
+  "tr": "Tara",
+  "en": "Scan"
+ },
+ {
+  "tr": "Ödeme kanıtını doğrula",
+  "en": "Verify a payment proof"
+ },
+ {
+  "tr": "Birinin sana verdiği ödeme kanıtını yapıştır: işlemin zincirde olduğu ve imzaların geçerli olduğu kontrol edilir.",
+  "en": "Paste a payment proof someone gave you: it checks that the transaction is on the chain and the signatures are valid."
+ },
+ {
+  "tr": "Doğrula",
+  "en": "Verify"
+ },
+ {
+  "tr": "Çıktılar (paranın parçaları)",
+  "en": "Outputs (pieces of your money)"
+ },
+ {
+  "tr": "Cüzdandaki her bir çıktı: tutarı, bloğu ve durumu.",
+  "en": "Every output in the wallet: its amount, block and state."
+ },
+ {
+  "tr": "Harcananları da göster",
+  "en": "Show spent ones too"
+ },
+ {
+  "tr": "Çıktıları göster",
+  "en": "Show outputs"
+ },
+ {
+  "tr": "Diskte çok az yer kaldı ({gb} GB). Yer aç ya da node için başka bir klasör seç.",
+  "en": "Very little disk space left ({gb} GB). Free some space or choose another folder for the node."
+ },
+ {
+  "tr": "Diskte çok az yer kaldı ({gb} GB); zincir verisi bozulmasın diye node durduruldu.",
+  "en": "Very little disk space left ({gb} GB); the node was stopped so the chain data stays intact."
+ },
+ {
+  "tr": "Bu bir Slatepack metni değil.",
+  "en": "This is not a Slatepack text."
+ },
+ {
+  "tr": "Resim okunamadı.",
+  "en": "Could not read the picture."
+ },
+ {
+  "tr": "Resimde QR kod bulunamadı.",
+  "en": "No QR code found in the picture."
+ },
+ {
+  "tr": "Windows kaydı değiştirilemedi.",
+  "en": "Could not change the Windows registry."
+ },
+ {
+  "tr": "grin: bağlantıları şimdilik yalnızca Windows'ta kaydedilebiliyor.",
+  "en": "grin: links can only be registered on Windows for now."
+ },
+ {
+  "tr": "Bu bir OrkoWallet ayar dosyası değil.",
+  "en": "This is not an OrkoWallet settings file."
  }
 ]

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.3 – 2026-12-10 · Easier everyday use
+
+- **A summary before every payment.** "Send" now first shows the recipient (with the name from the address book), the method, the amount, the network fee worked out by the wallet, the total that leaves the wallet and its approximate BTC/USDT value. Nothing is sent before "Confirm and send"; "Back" returns to the form
+- **Payment requests (invoices).** Receive → "Ask for a set amount (payment request)" creates a Slatepack that asks for an amount; the payer sees the amount before paying, and their reply comes back to you to finish. A request cannot be paid by mistake as an ordinary Slatepack
+- **Address book.** Save recipients with a name (Settings → General, or "Save address" in Send) and pick them in Send. Kept per network
+- **Notes on transactions.** Add a short note to any transaction; it shows in the list and goes into the CSV export
+- **Approximate value in BTC or USDT** under the balance and in Send (Settings → General), from the Orkoswap market price. Off by default
+- **Payment proof check.** Settings → Backup → "Verify a payment proof": the wallet checks that the transaction is on the chain and that both signatures are valid, and says when this wallet sent or received it
+- **View key and watch-only.** Settings → Backup shows the wallet's view key after the password (it shows the balance and incoming money, it cannot spend). "Watch another wallet" reads the balance of a view key from the chain
+- **Outputs.** Settings → Backup lists every output of the wallet with its amount, block and state
+- **QR from a picture.** "Read from QR" in Send and in the Slatepack window takes a photo or a screenshot (the camera on Android) and fills in the address and amount, or the Slatepack text
+- **Slatepack files.** Every Slatepack can be saved as a `.slatepack` file in Downloads, and the Slatepack window opens such files (grin-wallet and Grim use the same files)
+- **`grin:` links (Windows).** An option in Settings → General lets `grin:` payment links on websites open OrkoWallet with Send filled in; you still confirm before anything is sent. Registered for the current user only
+- **Settings backup.** Export the address book, notes, node list and preferences to one file and import it on another device. It holds no keys and no passwords
+- **Run your own node: choose how it starts.** The window asks whether to sync from the network or start from a recent snapshot, shows the free disk space, and lets you choose the folder for the chain data (desktop). Existing chain data can be moved to the new folder without downloading it again
+- **Light node mode** (Settings → Node): fewer peer connections, for small computers
+- **Share my node** (Settings → Node, off by default): other people's wallets can use your node's wallet port; the management part stays password protected
+- **Disk space guard.** The built-in node stops cleanly with a notification when less than 2 GB of disk space is left, and does not start until there is room
+- **Stopping the node** answers at once; the node panel shows how long it has been stopping and why (it finishes its current step so the chain data stays intact)
+- **Sync estimate.** While the node syncs, the panel shows the time left
+- **A notification when the node has caught up** with the chain
+- **The node introduces itself** to other nodes as "MW/Grin 5.5.2 (Orko 0.3.3)", so the network can see which wallet a node belongs to
+- **Recovery phrase: copy and paste.** The phrase can be copied (the clipboard is cleared again after a short time), and the check step accepts a pasted phrase
+- **Backup reminder** on the wallet card until the recovery phrase has been shown and checked
+- **Update notice.** An optional check (Settings → General) tells you when a new release is on GitHub
+- New texts translated into all six languages
+
 ## 0.3.2 – 2026-11-24 · The big update
 
 - **Linux.** The desktop app is now built for Linux (`.deb`, `.rpm`, `.AppImage`, `.tar.gz`) by the same public GitHub workflow as Windows, with the same features. (macOS is not part of this release.) Tor comes from the Tor Project's permanent archive (the old download address only keeps the newest releases): pinned SHA-256 for Windows, the Tor Project's GPG-signed hash list for Linux. Opening the log folder and the kernel link work on every desktop.

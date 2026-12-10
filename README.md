@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases"><img alt="Version" src="https://img.shields.io/badge/version-0.3.2-ffd60a.svg"></a>
+  <a href="../../releases"><img alt="Version" src="https://img.shields.io/badge/version-0.3.3-ffd60a.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
   <img alt="Platform: Windows, Linux and Android" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-black.svg">
   <img alt="Languages: 6" src="https://img.shields.io/badge/languages-6-ffd60a.svg">
@@ -53,32 +53,32 @@ Get the file for your system from the **[latest release](../../releases/latest)*
 
 <a id="whats-new"></a>
 
-## ✨ What's new in 0.3.2: the big update
+## ✨ What's new in 0.3.3: easier everyday use
 
-> The largest release so far. One settings window instead of three, a phone app that feels at home (with fingerprint unlock), a Linux build, an optional fast sync for your own node, a lighter Tor and a wallet that understands being used on more than one device.
+> Paying, receiving and running your own node got easier: a summary before every payment, payment requests, an address book, wallet tools and a node that starts the way you choose.
 
 | | |
 |---|---|
-| 🗂️ **One Settings window, eight clear categories** | General, Wallet, Security, Sending, Node, Backup, Maintenance and repair, About: the same on the desktop and the phone. On the phone it opens as a list, a tap opens a category. |
-| 🐧 **Linux** | `.deb`, `.rpm`, `.AppImage` and `.tar.gz` next to the Windows installer, built by the same public workflow. Same features on every desktop. |
-| 📴 **Slatepack only mode** | Switch Tor off completely: payments go and come as Slatepack texts. One tap, applies at once. |
-| 📱 **A better phone app** | Every page scrolls to the end, pull down to refresh, a scroll button, larger buttons in the node panel, and **Close wallet** right in the notification. |
-| 🔁 **Same wallet on two devices** | Money spent on another device now shows as "Spent on another device", the change is found by a short scan, and a note explains how to use two devices safely. |
-| ⚡ **Instant Max** | The Max amount is ready the moment the Send window opens. |
-| 🧹 **Tidy accounts** | Remove an account from the list (it is only hidden; its money and address stay). Deleting a wallet stays a separate step with its own confirmation. |
-| 👆 **Fingerprint unlock (Android)** | Open the wallet with your fingerprint, on the lock screen and when opening a wallet. Optional, off until you switch it on in *Settings → Security*; your password keeps working next to it. |
-| ⚡ **Fast sync for your own node (optional)** | *Settings → Node → Fast sync* downloads a recent snapshot published by community servers (the public Grin Node Toolkit list, newest first). The download resumes where it stopped, the node then only catches up the last few days, and the normal sync is always there. Thanks to noobvie for the idea and the extra public nodes. |
-| 🪶 **Lighter and calmer** | Tor looks at its own address far less often when everything works and takes a breath on a flaky network; the phone app asks the background less often and the balance appears at once, then updates from the node. |
-| 🧾 **Clearer history** | A transaction opens with what matters (state, amount, fee, date); the technical fields sit under *Details*. |
-| 🎨 **Smoother lists and scrollbars** | Drop-down lists follow the theme everywhere, and the scrollbars are slim and themed. |
-| 🔎 **Kernel link on Android**, **rescan from this year by default**, and many small fixes. | |
+| ✅ **A summary before every payment** | Recipient (with the name from your address book), amount, network fee, total and its approximate BTC/USDT value. Nothing leaves before *Confirm and send*. |
+| 🧾 **Payment requests** | *Receive → Ask for a set amount*: the payer opens the request, sees the amount and pays. |
+| 📒 **Address book and notes** | Save recipients by name and pick them in Send; add a note to any transaction (also in the CSV export). |
+| 💱 **Value in BTC or USDT** | Optional, under the balance and in Send, from the Orkoswap market price. |
+| 🖥️ **Run your own node, your way** | Sync from the network or start from a recent snapshot; see the free disk space and choose (or move) the chain data folder. *Light* mode for small computers, *Share my node* to help other wallets. |
+| 🛡️ **Disk space guard** | The node stops cleanly when the disk is nearly full; stopping answers at once and shows what it is finishing. |
+| 🔍 **Wallet tools** | Verify a payment proof, view key and watch-only, and the list of your outputs (*Settings → Backup*). |
+| 📷 **QR from a picture and Slatepack files** | Read a QR from a photo or screenshot (the camera on Android); save and open `.slatepack` files. |
+| 🔗 **`grin:` links (Windows)** | Optional: a payment link on a website opens Send already filled in. |
+| 💾 **Settings backup** | Address book, notes, node list and preferences in one file for a new device. |
+| 📝 **And more** | Recovery phrase copy and paste, a backup reminder, an optional update notice, a sync time estimate and a "node caught up" notification. |
+
+The 0.3.2 update brought one Settings window, Linux builds, Slatepack only mode, fingerprint unlock on Android and the optional fast sync; all of it is in the changelog.
 
 See the [changelog](CHANGELOG.md) for every detail.
 
 ## Contents
 
 - [Download](#download)
-- [What's new in 0.3.2](#whats-new)
+- [What's new in 0.3.3](#whats-new)
 - [Why OrkoWallet](#why-orkowallet)
 - [Features](#features)
 - [Screenshots](#screenshots)
@@ -183,7 +183,17 @@ The default is the black-and-yellow Grin look. Prefer the blue Orko colours? Pic
 
 ![Send, Orko blue, dark](docs/screenshots/send-orko-dark.png)
 
-### Fresh in 0.3.2
+### Fresh in 0.3.3
+
+| A summary before every payment | Run your own node: you choose how it starts |
+|---|---|
+| ![Send: recipient, amount, network fee and total before confirming](docs/screenshots/send-confirm.png) | ![Run your own node: sync from the network or from a snapshot, and the folder for the chain data](docs/screenshots/node-start.png) |
+
+| Payment requests | Wallet tools |
+|---|---|
+| ![Receive: ask for a set amount with a payment request](docs/screenshots/payment-request.png) | ![Settings, Backup: verify a payment proof and list the outputs](docs/screenshots/wallet-tools.png) |
+
+### From 0.3.2
 
 | Clearer history | Fast sync, optional |
 |---|---|
@@ -213,7 +223,7 @@ The same wallet in a narrow window or on a phone: one column, bottom tabs for Wa
 2. Compare its SHA-256 with the value in the release notes:
 
    ```powershell
-   Get-FileHash .\OrkoWallet-0.3.2-windows-x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\OrkoWallet-0.3.3-windows-x64-setup.exe -Algorithm SHA256
    ```
 
 3. Run it. It installs for the current user and needs no administrator rights.
@@ -234,7 +244,7 @@ Tor is included, nothing else to install. The tray icon needs an AppIndicator-ca
 ### Android
 
 1. Download `OrkoWallet-<version>-android-arm64.apk` from the [Releases](../../releases) page on your phone.
-2. Compare its SHA-256 with the value in the release notes (on a computer: `Get-FileHash .\OrkoWallet-0.3.2-android-arm64.apk -Algorithm SHA256`, or `sha256sum` on Linux).
+2. Compare its SHA-256 with the value in the release notes (on a computer: `Get-FileHash .\OrkoWallet-0.3.3-android-arm64.apk -Algorithm SHA256`, or `sha256sum` on Linux).
 3. Open the file. Android asks you to allow installing apps from this source (your browser or file manager); allow it for this one install.
 4. When you open a wallet for the first time, allow notifications. The "OrkoWallet is running" notification is what keeps your Tor address online in the background, so please leave it alone.
 

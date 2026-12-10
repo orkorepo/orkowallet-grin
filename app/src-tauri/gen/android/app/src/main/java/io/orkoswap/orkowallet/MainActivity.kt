@@ -122,12 +122,12 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Open a block-explorer page in the system browser. Only Grin Scan kernel pages are accepted, so the
-     * page cannot use this to open anything else.
+     * Open a block-explorer page or this app's GitHub release page in the system browser. Only those
+     * two kinds of address are accepted, so the page cannot use this to open anything else.
      */
     @JavascriptInterface
     fun openUrl(url: String): Boolean {
-      if (!KERNEL_URL.matches(url)) return false
+      if (!KERNEL_URL.matches(url) && !RELEASE_URL.matches(url)) return false
       return try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
@@ -217,5 +217,6 @@ class MainActivity : TauriActivity() {
     /** The running activity, for the notification's "Close wallet" button (null when there is none). */
     @Volatile var current: WeakReference<MainActivity>? = null
     private val KERNEL_URL = Regex("""^https://scan\.grin\.money/kernel/[0-9a-f]{8,130}$""")
+    private val RELEASE_URL = Regex("""^https://github\.com/orkorepo/orkowallet-grin/releases(/tag/[A-Za-z0-9._-]{1,40})?$""")
   }
 }
