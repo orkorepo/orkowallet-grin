@@ -15,6 +15,7 @@
     </div>
     <span class="chip chip-warn" id="net-chip" hidden></span>
     <div class="topbar-right">
+      <button class="price-chip num" id="price-chip" type="button" hidden title="Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir."></button>
       <span class="wallet-label" id="wallet-label" hidden><span id="ws-name">–</span> <span class="dim" id="ws-account"></span></span>
       <button class="tor-pill" id="tor-pill" type="button" aria-live="polite" hidden><span class="dot"></span><span id="tor-text">Tor kapalı</span></button>
       <button class="btn btn-sm" id="btn-lock" type="button" hidden title="Kilitle: uygulamayı parolaya bağlar, cüzdan arka planda çalışmaya devam eder.">
@@ -113,6 +114,10 @@
           </div>
           <p class="muted wl2-intro" id="wl-empty" hidden>Bu ağda henüz cüzdanın yok. Yeni bir cüzdan oluştur ya da kurtarma ifadenle içe aktar. Anahtarların yalnızca bu cihazda durur; ödemeler Tor üzerinden gelir ve gider.</p>
           <ul class="wl2-list" id="wl-list"></ul>
+          <div id="wl-watch" hidden>
+            <h3 class="wl2-sub">İzlenen cüzdanlar</h3>
+            <ul class="wl2-list" id="wl-watch-list"></ul>
+          </div>
           <div id="wl-trash" hidden>
             <h3 class="wl2-sub">Son silinenler</h3>
             <p class="muted">Silinen cüzdanın şifreli anahtar dosyası 30 gün saklanır. Geri alırsan bakiye yeniden taranır.</p>
@@ -131,6 +136,10 @@
             <button class="tile" type="button" data-form="folder">
               <span class="tile-ico"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
               <strong>Klasörden geri yükle</strong><span>grin-wallet ya da Grim klasörünü kopyala.</span>
+            </button>
+            <button class="tile" type="button" data-open="watch">
+              <span class="tile-ico"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+              <strong>İzleme cüzdanı</strong><span>Görüntüleme anahtarıyla bir cüzdanın bakiyesini izle. Harcama yapılamaz.</span>
             </button>
           </div>
         </div>
@@ -214,6 +223,61 @@
       </section>
 
       <!-- ============================================================ WALLET -->
+      <!-- ============================================================ WATCH-ONLY WALLET -->
+      <section class="screen" data-screen="watch" hidden>
+        <div class="wallet-grid">
+          <div class="col-main">
+            <div class="callout watch-note" role="note">
+              <span class="tile-ico"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+              <div><strong>Yalnızca izleme cüzdanı</strong>
+              <span>Bakiyeyi görürsün, harcama yapamazsın: bu cüzdanın kurtarma ifadesi bu cihazda yok.</span></div>
+            </div>
+            <div class="card balance">
+              <div class="balance-top">
+                <div>
+                  <div class="balance-label"><span id="wv-name">–</span> · <span>bakiye</span></div>
+                  <div class="balance-amount"><span id="wv-total" class="num">–</span> <span class="unit">ツ</span></div>
+                  <div class="balance-fiat" id="wv-fiat" hidden></div>
+                </div>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button" id="wv-scan">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Yenile</button>
+                  <button class="btn" type="button" id="wv-back">Cüzdanlar</button>
+                </div>
+              </div>
+              <dl class="balance-sub">
+                <div><dt>Para (çıktı)</dt><dd class="num" id="wv-count">–</dd></div>
+                <div><dt>Son okuma</dt><dd id="wv-at">–</dd></div>
+                <div><dt>Zincir yüksekliği</dt><dd class="num" id="wv-tip">–</dd></div>
+                <div><dt>Taramanın başı</dt><dd class="num" id="wv-since">–</dd></div>
+                <div><dt>Durum</dt><dd><span class="chip">İzleme</span></dd></div>
+              </dl>
+              <div class="scan-banner" id="wv-banner" hidden>
+                <div class="scan-text" id="wv-scan-text" aria-live="polite"></div>
+                <div class="bar"><span id="wv-fill"></span></div>
+              </div>
+              <p class="error" id="wv-error" role="alert"></p>
+            </div>
+            <div class="card tabs-card">
+              <div class="txhead"><h2>Paralar</h2><span class="muted" id="wv-outs-n"></span></div>
+              <ul class="tx-list" id="wv-outs"></ul>
+              <p class="empty" id="wv-empty" hidden>Bu anahtarla açılan harcanmamış para bulunamadı.</p>
+            </div>
+          </div>
+          <div class="col-side">
+            <div class="card">
+              <h2>Görüntüleme anahtarı</h2>
+              <code class="tor-addr mono" id="wv-key">–</code>
+              <p class="hint">Bu anahtar yalnızca bakiyeyi ve gelen parayı gösterir. Harcanan para listeden düşer; giden ödemelerin ayrıntısı görünmez.</p>
+              <div class="row">
+                <button class="btn btn-sm" type="button" id="wv-rename">Adı değiştir</button>
+                <button class="btn btn-sm danger-text" type="button" id="wv-remove">Listeden kaldır</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="screen" data-screen="wallet" hidden>
         <div class="wallet-grid">
           <div class="col-main">
@@ -623,16 +687,15 @@
   <dialog id="dlg-nodestart" aria-labelledby="ns-title">
     <form class="dlg" id="ns-form" novalidate>
       <div class="dlg-head"><h2 id="ns-title">Kendi node'unu çalıştır</h2><button class="icon-btn" type="button" data-close aria-label="Kapat">✕</button></div>
-      <p class="muted">Gömülü node Grin zincirini bu bilgisayara indirir; sonra cüzdanın kimseye sormadan çalışır. Nasıl başlasın?</p>
+      <p class="muted">Node, Grin zincirini bu bilgisayara indirir. Sonra cüzdanın kimseye sormadan çalışır.</p>
       <div class="opt-cards" role="radiogroup" aria-label="Eşitleme yolu">
-        <label class="opt-card"><input type="radio" name="nsmode" value="p2p" checked><span><b>Zincirden eşitle</b><small>Her şeyi node kendisi indirir ve doğrular. En bağımsız yol; yavaş bilgisayarda saatler sürebilir.</small></span></label>
-        <label class="opt-card" id="ns-fast-card"><input type="radio" name="nsmode" value="fast"><span><b>Anlık görüntüden hızlı eşitle</b><small>Topluluk sunucularından yakın tarihli bir zincir görüntüsü indirir (yaklaşık 4–6 GB, sağlama toplamıyla doğrulanır); node yalnızca son birkaç günü tamamlar.</small></span></label>
+        <label class="opt-card"><input type="radio" name="nsmode" value="p2p" checked><span><b>Ağdan eşitle</b><small>En bağımsız yol: her şeyi node kendisi indirip doğrular. Birkaç saat sürebilir.</small></span></label>
+        <label class="opt-card" id="ns-fast-card"><input type="radio" name="nsmode" value="fast"><span><b>Hızlı başlat</b><small>Topluluk sunucularından hazır bir zincir görüntüsü indirir (yaklaşık 4,3 GB) ve doğrular. Çok daha kısa sürer.</small></span></label>
       </div>
-      <p class="callout" id="ns-has-data" hidden>Bu klasörde zincir verisi var. Zincirden eşitleme kaldığı yerden devam eder; hızlı eşitleme onun yerine yenisini koyar.</p>
-      <fieldset id="ns-dir-box">
-        <legend>Zincir verisinin klasörü</legend>
-        <p class="mono hint" id="ns-dir"></p>
-        <p class="hint" id="ns-free"></p>
+      <p class="hint" id="ns-has-data" hidden>Bu klasörde zincir verisi var: ağdan eşitleme kaldığı yerden devam eder, hızlı başlat onun yerine yenisini koyar.</p>
+      <p class="callout warn" id="ns-low" hidden>Yer az: en az 15 GB boş alan bırak.</p>
+      <details class="ns-dir" id="ns-dir-box">
+        <summary><span>Zincir verisinin klasörü</span> <span class="mono" id="ns-dir"></span> <span class="hint" id="ns-free"></span></summary>
         <div class="row">
           <input id="ns-dir-new" class="mono" spellcheck="false" autocomplete="off" placeholder="D:\GrinNode">
           <button class="btn" type="button" id="ns-dir-pick">Seç…</button>
@@ -644,12 +707,29 @@
         </div>
         <div class="bar" id="ns-move-bar" hidden><span id="ns-move-fill"></span></div>
         <p class="hint" id="ns-move-state"></p>
-        <p class="hint">Ana ağda birkaç GB yer gerekir. "Bu klasörü kullan" eski veriyi olduğu yerde bırakır; "Mevcut veriyi buraya taşı" onu yeni klasöre taşır, yeniden indirmek gerekmez.</p>
-      </fieldset>
+        <p class="hint">"Mevcut veriyi buraya taşı" zinciri yeni klasöre taşır, yeniden indirmek gerekmez.</p>
+      </details>
       <p class="error" id="ns-error" role="alert"></p>
       <div class="dlg-actions">
         <button class="btn" type="button" data-close>Vazgeç</button>
         <button class="btn btn-primary" type="submit" id="ns-go">Başlat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-watch" aria-labelledby="wt-title">
+    <form class="dlg" id="wt-form" novalidate>
+      <div class="dlg-head"><h2 id="wt-title">İzleme cüzdanı ekle</h2><button class="icon-btn" type="button" data-close aria-label="Kapat">✕</button></div>
+      <p class="muted">Cüzdan sahibinin paylaştığı görüntüleme anahtarıyla bakiyeyi zincirden okursun. Bu cüzdanla para gönderilemez; yalnızca izlenir.</p>
+      <label class="field">Ad <input id="wt-name" maxlength="40" autocomplete="off" placeholder="ör. Ortak kasa"></label>
+      <label class="field">Görüntüleme anahtarı <input id="wt-key" class="mono" spellcheck="false" autocomplete="off" placeholder="64 karakterlik anahtar">
+        <span class="hint">Sahibi bunu kendi cüzdanında Ayarlar › Yedek › Görüntüleme anahtarı bölümünden alır.</span></label>
+      <label class="field">Cüzdan ne zaman kullanılmaya başlandı? <select id="wt-since"></select>
+        <span class="hint">Daha yakın bir yıl, ilk taramayı kısaltır.</span></label>
+      <p class="error" id="wt-error" role="alert"></p>
+      <div class="dlg-actions">
+        <button class="btn" type="button" data-close>Vazgeç</button>
+        <button class="btn btn-primary" type="submit" id="wt-go">Ekle ve aç</button>
       </div>
     </form>
   </dialog>
@@ -736,7 +816,15 @@
                 <option value="btc">BTC</option>
                 <option value="usdt">USDT</option>
               </select>
-              <p class="hint">Açıkken kullanılabilir bakiyenin altında yaklaşık BTC ya da USDT karşılığı görünür (yalnızca ana ağ). Fiyat Orkoswap'taki son işlemden alınır (orkoswap.io/api/v1/ticker, en fazla 5 dakikada bir sorulur); bu sunucu isteği görür.</p>
+              <label class="field">Fiyat kaynağı
+                <select id="set-price-src">
+                  <option value="orkoswap">Orkoswap (son işlem)</option>
+                  <option value="coingecko">CoinGecko (piyasa ortalaması)</option>
+                  <option value="cmc">CoinMarketCap (piyasa ortalaması)</option>
+                </select>
+              </label>
+              <p class="callout warn" id="set-price-warn" hidden></p>
+              <p class="hint">Grin fiyatı üst çubukta, bakiyenin yaklaşık karşılığı da bakiyenin altında görünür (yalnızca ana ağ). Fiyat seçtiğin kaynaktan en fazla 5 dakikada bir sorulur; o sunucu isteği görür. CoinGecko ve CoinMarketCap'te USDT yerine dolar fiyatı kullanılır. Seçtiğin kaynağa ulaşılamazsa Orkoswap fiyatı gösterilir ve bir uyarı çıkar.</p>
             </fieldset>
             <fieldset>
               <legend>Güncellemeler</legend>
@@ -960,13 +1048,13 @@
               <p class="error" id="nd-error" role="alert"></p>
             </fieldset>
             <fieldset id="fs-box">
-              <legend>Hızlı eşitleme</legend>
-              <p class="hint">İsteğe bağlı. Zinciri baştan eşitlemek yerine topluluk sunucularının yayınladığı yakın tarihli bir anlık görüntüyü indirir (yaklaşık 4–6 GB, Wi-Fi önerilir); node yalnızca son birkaç günü tamamlar. Dosya, sunucunun yayınladığı sağlama toplamıyla doğrulanır. Normal eşitleme her zaman çalışır ve varsayılan olarak o kullanılır. Bu işlem node durduğunda başlar ve yarım kalmış zincir verisinin yerine geçer.</p>
+              <legend>Node kurulumu ve hızlı başlat</legend>
+              <p class="hint hint-top">Kendi node'unu buradan ya da sol paneldeki "Başlat" ile kurarsın: ağdan eşitleme veya hazır zincir görüntüsüyle hızlı başlat. Hızlı başlatın indirme ilerlemesi burada görünür.</p>
               <div class="bar" id="fs-bar" hidden><span id="fs-bar-fill"></span></div>
               <p class="hint" id="fs-state"></p>
               <p class="error" id="fs-error" role="alert"></p>
               <div class="row">
-                <button class="btn" type="button" id="fs-go">Anlık görüntüden indir</button>
+                <button class="btn" type="button" id="fs-go">Node kurulumunu aç</button>
                 <button class="btn danger-text" type="button" id="fs-cancel" hidden>Durdur</button>
               </div>
             </fieldset>
@@ -1000,18 +1088,6 @@
                   <div class="row"><button class="btn" type="button" data-copy="vk-out">Kopyala</button></div>
                 </div>
                 <p class="error" id="vk-error" role="alert"></p>
-              </fieldset>
-              <fieldset>
-                <legend>Başka bir cüzdanı izle</legend>
-                <p class="hint hint-top">Bir görüntüleme anahtarının bakiyesini zincirden okur (yalnızca görmek için). Tüm zinciri taradığı için birkaç dakika sürebilir.</p>
-                <input id="vw-key" class="mono" spellcheck="false" autocomplete="off" placeholder="64 karakterlik anahtar" aria-label="Görüntüleme anahtarı">
-                <div class="row">
-                  <select id="vw-since" aria-label="Taramanın başlangıcı"></select>
-                  <button class="btn" type="button" id="vw-go">Tara</button>
-                </div>
-                <p class="hint" id="vw-result"></p>
-                <ul class="node-list" id="vw-list"></ul>
-                <p class="error" id="vw-error" role="alert"></p>
               </fieldset>
               <fieldset>
                 <legend>Ödeme kanıtını doğrula</legend>
@@ -1067,7 +1143,7 @@
           <div class="spane" data-spane="about" hidden>
             <fieldset>
               <legend>Hakkında</legend>
-              <p class="hint hint-top">OrkoWallet – Grin 0.3.2 · grin-wallet 5.5.1 ve grin 5.5.2 resmi kütüphaneleri · Tor 0.4.9.16 · Orkoswap</p>
+              <p class="hint hint-top" id="about-line"></p>
             </fieldset>
             <fieldset>
               <legend>Bağış</legend>

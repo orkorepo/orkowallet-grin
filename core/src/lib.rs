@@ -274,6 +274,68 @@ pub fn start_height_for(network: Network, unix_secs: i64) -> u64 {
     }
 }
 
+/// Percent of the running watch-only scan (0..100), -1 when none runs.
+static WATCH_PROGRESS: AtomicI32 = AtomicI32::new(-1);
+
+pub fn watch_progress() -> i32 {
+    WATCH_PROGRESS.load(Ordering::Relaxed)
+}
+
+/// One coin found by a watch-only scan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct WatchOutput {
+    pub commit: String,
+    /// Value in nanogrin.
+    pub value: u64,
+    pub height: u64,
+    pub coinbase: bool,
+}
+
+/// Watch-only scan: the unspent coins a view key (rewind hash) can open, read straight from the
+/// nodes, with no wallet and no seed. Returns (total in nanogrin, chain tip height, coins).
+/// Slow: it reads every unspent output from `start_height` on.
+pub fn watch_scan(network: Network, nodes: &[String], view_key: &str, start_height: u64) -> Result<(u64, u64, Vec<WatchOutput>)> {
+    use grin_util::secp::{ContextFlag, Secp256k1};
+    use grin_wallet_libwallet::NodeClient;
+    let k = view_key.trim().to_ascii_lowercase();
+    if k.len() != 64 || !k.chars().all(|c| c.is_ascii_hexdigit()) {
+        bail!("not a view key");
+    }
+    let rewind = grin_util::from_hex(&k).map_err(|e| anyhow!("view key: {e}"))?;
+    set_chain(network);
+    let client = PoolNodeClient::new(nodes, Duration::from_secs(60))?;
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            WATCH_PROGRESS.store(-1, Ordering::Relaxed);
+        }
+    }
+    let _done = Done;
+    WATCH_PROGRESS.store(0, Ordering::Relaxed);
+    let tip = client.get_chain_tip()?.0;
+    let (first, last) = client.height_range_to_pmmr_indices(start_height.max(1), Some(tip))?;
+    let secp = Secp256k1::with_caps(ContextFlag::VerifyOnly);
+    let (mut total, mut outs, mut at) = (0u64, Vec::new(), first);
+    loop {
+        let (highest, got_to, batch) = client.get_outputs_by_pmmr_index(at, Some(last), 1000)?;
+        for (commit, proof, coinbase, height, _) in batch.iter() {
+            let nonce = blake2_rfc::blake2b::blake2b(32, &commit.0, &rewind);
+            let Ok(nonce) = SecretKey::from_slice(&secp, nonce.as_bytes()) else { continue };
+            if let Ok(info) = secp.rewind_bullet_proof(*commit, nonce, None, *proof) {
+                total += info.value;
+                outs.push(WatchOutput { commit: hex(&commit.0), value: info.value, height: *height, coinbase: *coinbase });
+            }
+        }
+        let span = last.saturating_sub(first).max(1);
+        WATCH_PROGRESS.store(((got_to.saturating_sub(first)) * 100 / span).min(99) as i32, Ordering::Relaxed);
+        if highest <= got_to || got_to >= last || batch.is_empty() {
+            break;
+        }
+        at = got_to + 1;
+    }
+    Ok((total, tip, outs))
+}
+
 pub fn reset_scan_progress() {
     SCAN_PROGRESS.store(-1, Ordering::Relaxed);
 }

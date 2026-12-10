@@ -6,15 +6,16 @@
 - **Payment requests (invoices).** Receive → "Ask for a set amount (payment request)" creates a Slatepack that asks for an amount; the payer sees the amount before paying, and their reply comes back to you to finish. A request cannot be paid by mistake as an ordinary Slatepack
 - **Address book.** Save recipients with a name (Settings → General, or "Save address" in Send) and pick them in Send. Kept per network
 - **Notes on transactions.** Add a short note to any transaction; it shows in the list and goes into the CSV export
-- **Approximate value in BTC or USDT** under the balance and in Send (Settings → General), from the Orkoswap market price. Off by default
+- **Grin price in the top bar** and the approximate value in BTC or USDT under the balance and in Send. On by default (USDT); Settings → General chooses the unit and the source: Orkoswap (last trade), CoinGecko or CoinMarketCap. When the chosen source cannot be reached the Orkoswap price is shown with a warning
 - **Payment proof check.** Settings → Backup → "Verify a payment proof": the wallet checks that the transaction is on the chain and that both signatures are valid, and says when this wallet sent or received it
-- **View key and watch-only.** Settings → Backup shows the wallet's view key after the password (it shows the balance and incoming money, it cannot spend). "Watch another wallet" reads the balance of a view key from the chain
+- **View key.** Settings → Backup shows the wallet's view key after the password (it shows the balance and incoming money, it cannot spend)
+- **Watch-only wallets.** "Watch-only wallet" in the wallet list adds a wallet by its view key. It opens like a wallet, with its balance, approximate value and incoming coins, and a clear note that it can only be watched; there is no Send. The chain is read straight from the nodes, no recovery phrase is needed
 - **Outputs.** Settings → Backup lists every output of the wallet with its amount, block and state
 - **QR from a picture.** "Read from QR" in Send and in the Slatepack window takes a photo or a screenshot (the camera on Android) and fills in the address and amount, or the Slatepack text
 - **Slatepack files.** Every Slatepack can be saved as a `.slatepack` file in Downloads, and the Slatepack window opens such files (grin-wallet and Grim use the same files)
 - **`grin:` links (Windows).** An option in Settings → General lets `grin:` payment links on websites open OrkoWallet with Send filled in; you still confirm before anything is sent. Registered for the current user only
 - **Settings backup.** Export the address book, notes, node list and preferences to one file and import it on another device. It holds no keys and no passwords
-- **Run your own node: choose how it starts.** The window asks whether to sync from the network or start from a recent snapshot, shows the free disk space, and lets you choose the folder for the chain data (desktop). Existing chain data can be moved to the new folder without downloading it again
+- **Run your own node: one simple window.** Two choices, sync from the network or quick start from a community snapshot (about 4.3 GB, checked against its checksum), a warning when disk space is low, and the chain data folder (desktop) behind one click. Existing chain data can be moved to the new folder without downloading it again. Settings → Node opens the same window and shows the snapshot download progress
 - **Light node mode** (Settings → Node): fewer peer connections, for small computers
 - **Share my node** (Settings → Node, off by default): other people's wallets can use your node's wallet port; the management part stays password protected
 - **Disk space guard.** The built-in node stops cleanly with a notification when less than 2 GB of disk space is left, and does not start until there is room
@@ -25,6 +26,8 @@
 - **Recovery phrase: copy and paste.** The phrase can be copied (the clipboard is cleared again after a short time), and the check step accepts a pasted phrase
 - **Backup reminder** on the wallet card until the recovery phrase has been shown and checked
 - **Update notice.** An optional check (Settings → General) tells you when a new release is on GitHub
+- **Node panel memory fix.** While a new node synced its headers, the "blocks" card kept adding hidden rows (grin repeats the genesis block until the chain is long enough), so the window could grow to about 1 GB and use a lot of processor time over a few hours. Repeated entries are now shown once and every stale row is removed; the panel also keeps updating after a failed call, shows at most 40 peers, and its "alive" animation no longer repaints the page
+- **Easier to read:** the balance boxes line up, Settings → About shows the running version, and Send by Slatepack no longer shows the address book row
 - New texts translated into all six languages
 
 ## 0.3.2 – 2026-11-24 · The big update

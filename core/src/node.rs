@@ -369,6 +369,12 @@ impl IntegratedNode {
             .last_blocks
             .iter()
             .rev()
+            // While the chain is shorter than the difficulty window grin pads this list by repeating
+            // the oldest block (genesis on a fresh node): show each height once.
+            .filter({
+                let mut seen = std::collections::HashSet::new();
+                move |b| seen.insert(b.block_height)
+            })
             .take(12)
             .map(|b| BlockView {
                 height: b.block_height,

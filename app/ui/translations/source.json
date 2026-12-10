@@ -1292,8 +1292,8 @@
   "en": "About"
  },
  {
-  "tr": "OrkoWallet – Grin 0.3.2 · grin-wallet 5.5.1 ve grin 5.5.2 resmi kütüphaneleri · Tor 0.4.9.16 · Orkoswap",
-  "en": "OrkoWallet – Grin 0.3.2 · official grin-wallet 5.5.1 and grin 5.5.2 libraries · Tor 0.4.9.16 · Orkoswap"
+  "tr": "OrkoWallet – Grin {v} · grin-wallet 5.5.1 ve grin 5.5.2 resmi kütüphaneleri · Tor 0.4.9.16 · Orkoswap",
+  "en": "OrkoWallet – Grin {v} · official grin-wallet 5.5.1 and grin 5.5.2 libraries · Tor 0.4.9.16 · Orkoswap"
  },
  {
   "tr": "Ağ değişince açık cüzdan kapanır ve uygulama yeniden başlar.",
@@ -3198,5 +3198,201 @@
  {
   "tr": "Bu bir OrkoWallet ayar dosyası değil.",
   "en": "This is not an OrkoWallet settings file."
+ },
+ {
+  "tr": "Yalnızca izleme · {a} ツ · {when}",
+  "en": "Watch only · {a} ツ · {when}"
+ },
+ {
+  "tr": "Yalnızca izleme · henüz okunmadı",
+  "en": "Watch only · not read yet"
+ },
+ {
+  "tr": "İzleme",
+  "en": "Watch only"
+ },
+ {
+  "tr": "izleme",
+  "en": "watch only"
+ },
+ {
+  "tr": "en baş",
+  "en": "the start"
+ },
+ {
+  "tr": "Gelen para",
+  "en": "Incoming"
+ },
+ {
+  "tr": "{n} para",
+  "en": "{n} coins"
+ },
+ {
+  "tr": "Zincir okunuyor… birkaç dakika sürebilir.",
+  "en": "Reading the chain… this can take a few minutes."
+ },
+ {
+  "tr": "Zincir okunuyor… %{p}",
+  "en": "Reading the chain… {p}%"
+ },
+ {
+  "tr": "İzleme cüzdanı kaldırıldı",
+  "en": "Watch-only wallet removed"
+ },
+ {
+  "tr": "{src} kaynağına ulaşılamadı; Orkoswap fiyatı gösteriliyor.",
+  "en": "{src} could not be reached; showing the Orkoswap price."
+ },
+ {
+  "tr": "1 GRIN = {p} {c} · {src} · {time}",
+  "en": "1 GRIN = {p} {c} · {src} · {time}"
+ },
+ {
+  "tr": "İzlenen cüzdanlar",
+  "en": "Watched wallets"
+ },
+ {
+  "tr": "İzleme cüzdanı",
+  "en": "Watch-only wallet"
+ },
+ {
+  "tr": "Görüntüleme anahtarıyla bir cüzdanın bakiyesini izle. Harcama yapılamaz.",
+  "en": "Follow a wallet's balance with its view key. It cannot spend."
+ },
+ {
+  "tr": "Yalnızca izleme cüzdanı",
+  "en": "Watch-only wallet"
+ },
+ {
+  "tr": "Bakiyeyi görürsün, harcama yapamazsın: bu cüzdanın kurtarma ifadesi bu cihazda yok.",
+  "en": "You see the balance but cannot spend: this wallet's recovery phrase is not on this device."
+ },
+ {
+  "tr": "bakiye",
+  "en": "balance"
+ },
+ {
+  "tr": "Para (çıktı)",
+  "en": "Coins (outputs)"
+ },
+ {
+  "tr": "Son okuma",
+  "en": "Last read"
+ },
+ {
+  "tr": "Taramanın başı",
+  "en": "Scan starts at"
+ },
+ {
+  "tr": "Paralar",
+  "en": "Coins"
+ },
+ {
+  "tr": "Bu anahtarla açılan harcanmamış para bulunamadı.",
+  "en": "No unspent coins were found for this key."
+ },
+ {
+  "tr": "Bu anahtar yalnızca bakiyeyi ve gelen parayı gösterir. Harcanan para listeden düşer; giden ödemelerin ayrıntısı görünmez.",
+  "en": "This key shows only the balance and incoming coins. Spent coins drop off the list; outgoing payments are not shown in detail."
+ },
+ {
+  "tr": "Node, Grin zincirini bu bilgisayara indirir. Sonra cüzdanın kimseye sormadan çalışır.",
+  "en": "The node downloads the Grin chain to this computer. Then your wallet works without asking anyone."
+ },
+ {
+  "tr": "Ağdan eşitle",
+  "en": "Sync from the network"
+ },
+ {
+  "tr": "En bağımsız yol: her şeyi node kendisi indirip doğrular. Birkaç saat sürebilir.",
+  "en": "The most independent way: the node downloads and checks everything itself. It can take a few hours."
+ },
+ {
+  "tr": "Hızlı başlat",
+  "en": "Quick start"
+ },
+ {
+  "tr": "Topluluk sunucularından hazır bir zincir görüntüsü indirir (yaklaşık 4,3 GB) ve doğrular. Çok daha kısa sürer.",
+  "en": "Downloads a ready chain snapshot from community servers (about 4.3 GB) and checks it. Much faster."
+ },
+ {
+  "tr": "Bu klasörde zincir verisi var: ağdan eşitleme kaldığı yerden devam eder, hızlı başlat onun yerine yenisini koyar.",
+  "en": "This folder has chain data: a network sync continues where it stopped, a quick start replaces it with a new one."
+ },
+ {
+  "tr": "Yer az: en az 15 GB boş alan bırak.",
+  "en": "Low on space: leave at least 15 GB free."
+ },
+ {
+  "tr": "\"Mevcut veriyi buraya taşı\" zinciri yeni klasöre taşır, yeniden indirmek gerekmez.",
+  "en": "\"Move the existing data here\" moves the chain to the new folder; nothing needs downloading again."
+ },
+ {
+  "tr": "İzleme cüzdanı ekle",
+  "en": "Add a watch-only wallet"
+ },
+ {
+  "tr": "Cüzdan sahibinin paylaştığı görüntüleme anahtarıyla bakiyeyi zincirden okursun. Bu cüzdanla para gönderilemez; yalnızca izlenir.",
+  "en": "With the view key the owner shared, you read the balance from the chain. This wallet cannot send money; it is only watched."
+ },
+ {
+  "tr": "Sahibi bunu kendi cüzdanında Ayarlar › Yedek › Görüntüleme anahtarı bölümünden alır.",
+  "en": "The owner gets it in their own wallet under Settings › Backup › View key."
+ },
+ {
+  "tr": "Cüzdan ne zaman kullanılmaya başlandı?",
+  "en": "When did the wallet start being used?"
+ },
+ {
+  "tr": "Daha yakın bir yıl, ilk taramayı kısaltır.",
+  "en": "A more recent year makes the first scan shorter."
+ },
+ {
+  "tr": "Ekle ve aç",
+  "en": "Add and open"
+ },
+ {
+  "tr": "Fiyat kaynağı",
+  "en": "Price source"
+ },
+ {
+  "tr": "Orkoswap (son işlem)",
+  "en": "Orkoswap (last trade)"
+ },
+ {
+  "tr": "CoinGecko (piyasa ortalaması)",
+  "en": "CoinGecko (market average)"
+ },
+ {
+  "tr": "CoinMarketCap (piyasa ortalaması)",
+  "en": "CoinMarketCap (market average)"
+ },
+ {
+  "tr": "Grin fiyatı üst çubukta, bakiyenin yaklaşık karşılığı da bakiyenin altında görünür (yalnızca ana ağ). Fiyat seçtiğin kaynaktan en fazla 5 dakikada bir sorulur; o sunucu isteği görür. CoinGecko ve CoinMarketCap'te USDT yerine dolar fiyatı kullanılır. Seçtiğin kaynağa ulaşılamazsa Orkoswap fiyatı gösterilir ve bir uyarı çıkar.",
+  "en": "The Grin price shows in the top bar and the approximate value under the balance (mainnet only). The price is asked from the source you choose at most every 5 minutes; that server sees the request. CoinGecko and CoinMarketCap give the dollar price instead of USDT. If your source cannot be reached, the Orkoswap price is shown with a warning."
+ },
+ {
+  "tr": "Node kurulumu ve hızlı başlat",
+  "en": "Node setup and quick start"
+ },
+ {
+  "tr": "Kendi node'unu buradan ya da sol paneldeki \"Başlat\" ile kurarsın: ağdan eşitleme veya hazır zincir görüntüsüyle hızlı başlat. Hızlı başlatın indirme ilerlemesi burada görünür.",
+  "en": "Set up your own node here or with \"Start\" in the left panel: sync from the network or quick start from a ready chain snapshot. The quick start's download progress shows here."
+ },
+ {
+  "tr": "Node kurulumunu aç",
+  "en": "Open node setup"
+ },
+ {
+  "tr": "Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir.",
+  "en": "Grin price. Change its source and unit in Settings › General."
+ },
+ {
+  "tr": "ör. Ortak kasa",
+  "en": "e.g. Shared fund"
+ },
+ {
+  "tr": "Zincir yüksekliği",
+  "en": "Chain height"
  }
 ]

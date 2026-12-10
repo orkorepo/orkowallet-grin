@@ -5524,6 +5524,7 @@ name = "orko-grin-core"
 version = "0.3.3"
 dependencies = [
  "anyhow",
+ "blake2-rfc",
  "chrono",
  "flate2",
  "fs2",

@@ -176,6 +176,13 @@ fn usernet_invoice_and_send() {
     println!("  view scan of B: {} nanogrin in {} outputs", total, outs.len());
     assert_eq!(total, 17 * GRIN, "view key shows B's whole balance");
     assert!(a.view_scan("zz", None).is_err());
+    // Watch-only: the same view key read straight from the node, no wallet open.
+    let (wt, tip, wouts) = crate::watch_scan(crate::Network::Usernet, &[api.to_string()], &key, 1).unwrap();
+    println!("  watch-only scan of B: {} nanogrin in {} outputs at height {}", wt, wouts.len(), tip);
+    assert_eq!(wt, 17 * GRIN, "watch-only scan shows B's whole balance");
+    assert_eq!(wouts.iter().map(|o| o.value).sum::<u64>(), wt);
+    assert!(tip > 0);
+    assert!(crate::watch_scan(crate::Network::Usernet, &[api.to_string()], "zz", 1).is_err());
 
     // ---- outputs list
     let bo = b.outputs(false).unwrap();

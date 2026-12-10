@@ -135,9 +135,11 @@ struct AppSettings {
     /// "Slatepack only": the wallet uses no Tor at all (no onion address online, payments go and come
     /// as Slatepack texts). The node connection is not affected.
     tor_off: bool,
-    /// Show the balance also in "btc" or "usdt" (mainnet only); "off" by default: the price is fetched
-    /// from Orkoswap's public ticker, so turning it on means a request to that server now and then.
+    /// Show the balance also in "btc" or "usdt" (mainnet only), "usdt" by default; "off" hides it. The price
+    /// comes from Orkoswap's public ticker (one request at most every 5 minutes).
     price: String,
+    /// Where the price comes from: "orkoswap" (last trade there), "coingecko" or "cmc" (market averages).
+    price_source: String,
     /// Named addresses per network ("mainnet" -> list).
     contacts: BTreeMap<String, Vec<Contact>>,
     /// Wallets whose recovery phrase was checked (created here) or typed in (restored): no backup reminder.
@@ -146,6 +148,23 @@ struct AppSettings {
     update_check: bool,
     /// `grin:` links open this app (Windows: registered for the current user).
     grin_links: bool,
+    /// Wallets watched with a view key, per network (read only), with the last balance seen.
+    watches: BTreeMap<String, Vec<Watch>>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Watch {
+    id: String,
+    name: String,
+    key: String,
+    /// First block height the scan reads from.
+    since: u64,
+    /// Last scan: balance (display string, "" = never scanned), unix seconds, chain height, coins.
+    total: String,
+    at: u64,
+    tip: u64,
+    outputs: Vec<ViewOutput>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -177,11 +196,13 @@ impl Default for AppSettings {
             last_wallet: BTreeMap::new(),
             pending_delete: Vec::new(),
             tor_off: false,
-            price: "off".into(),
+            price: "usdt".into(),
+            price_source: "orkoswap".into(),
             contacts: BTreeMap::new(),
             backup_ok: Vec::new(),
             update_check: false,
             grin_links: false,
+            watches: BTreeMap::new(),
         }
     }
 }
@@ -521,6 +542,8 @@ struct Status {
     open_wallet: Option<WalletMeta>,
     last_wallet: String,
     node_api: String,
+    /// This build's version (Settings → About).
+    version: &'static str,
 }
 
 #[tauri::command]
@@ -533,13 +556,14 @@ fn status(state: St<'_>) -> Status {
         open_wallet: state.open.read().unwrap().as_ref().map(|o| o.meta.clone()),
         last_wallet: s.last_wallet.get(&s.network).cloned().unwrap_or_default(),
         node_api: state.node.settings.api_url(),
+        version: env!("CARGO_PKG_VERSION"),
         settings: s,
     }
 }
 
 /// Theme, language, auto lock, integrated-node options. Network, Tor and node list have their own commands.
 #[tauri::command]
-fn save_settings(state: St<'_>, theme: String, palette: Option<String>, price: Option<String>, update_check: Option<bool>, notify_payments: Option<bool>, notify_tor: Option<bool>, close_to_tray: Option<bool>, close_ask: Option<bool>, language: String, auto_lock_minutes: u32, node: serde_json::Value, send: serde_json::Value) -> Result<(), String> {
+fn save_settings(state: St<'_>, theme: String, palette: Option<String>, price: Option<String>, price_source: Option<String>, update_check: Option<bool>, notify_payments: Option<bool>, notify_tor: Option<bool>, close_to_tray: Option<bool>, close_ask: Option<bool>, language: String, auto_lock_minutes: u32, node: serde_json::Value, send: serde_json::Value) -> Result<(), String> {
     {
         let mut s = state.settings.lock().unwrap();
         s.theme = theme;
@@ -548,6 +572,9 @@ fn save_settings(state: St<'_>, theme: String, palette: Option<String>, price: O
         }
         if let Some(b) = update_check {
             s.update_check = b;
+        }
+        if let Some(p) = price_source {
+            s.price_source = if ["coingecko", "cmc"].contains(&p.as_str()) { p } else { "orkoswap".into() };
         }
         if let Some(p) = price {
             s.price = if ["btc", "usdt"].contains(&p.as_str()) { p } else { "off".into() };
@@ -2249,7 +2276,7 @@ async fn view_key(state: St<'_>, password: String) -> Result<String, String> {
     blocking(move || w2.view_key()).await
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize, Deserialize, Default)]
 struct ViewOutput {
     commit: String,
     value: String,
@@ -2276,6 +2303,106 @@ async fn view_scan(state: St<'_>, key: String, since: String) -> Result<ViewResu
         })
     })
     .await
+}
+
+fn is_view_key(k: &str) -> bool {
+    k.len() == 64 && k.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Watch-only wallets of this network (read only: a view key, no seed).
+#[tauri::command]
+fn watches_list(state: St<'_>) -> Vec<Watch> {
+    let s = state.settings.lock().unwrap();
+    s.watches.get(&s.network).cloned().unwrap_or_default()
+}
+
+/// Add a watch-only wallet. `since` is a year, "all" or "" (whole chain).
+#[tauri::command]
+fn watch_add(state: St<'_>, name: String, key: String, since: String) -> Result<Watch, String> {
+    let (name, key) = (name.trim().chars().take(40).collect::<String>(), key.trim().to_ascii_lowercase());
+    if name.is_empty() {
+        return Err("Cüzdana bir ad ver.".into());
+    }
+    if !is_view_key(&key) {
+        return Err("Görüntüleme anahtarı 64 karakter (0-9, a-f) olmalı.".into());
+    }
+    let since = scan_start(&state, &since).unwrap_or(1);
+    let w = {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        let l = s.watches.entry(net).or_default();
+        if l.iter().any(|w| w.key == key) {
+            return Err("Bu cüzdan zaten izleniyor.".into());
+        }
+        if l.len() >= 50 {
+            return Err("En fazla 50 cüzdan izlenebilir.".into());
+        }
+        let w = Watch { id: format!("w{}{}", now_secs(), &key[..8]), name, key, since, ..Default::default() };
+        l.push(w.clone());
+        w
+    };
+    state.save_settings()?;
+    Ok(w)
+}
+
+#[tauri::command]
+fn watch_remove(state: St<'_>, id: String) -> Result<(), String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        s.watches.entry(net).or_default().retain(|w| w.id != id);
+    }
+    state.save_settings()
+}
+
+#[tauri::command]
+fn watch_rename(state: St<'_>, id: String, name: String) -> Result<(), String> {
+    let name = name.trim().chars().take(40).collect::<String>();
+    if name.is_empty() {
+        return Err("Cüzdana bir ad ver.".into());
+    }
+    {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        if let Some(w) = s.watches.entry(net).or_default().iter_mut().find(|w| w.id == id) {
+            w.name = name;
+        }
+    }
+    state.save_settings()
+}
+
+/// Read a watch-only wallet's balance from the chain (no wallet needs to be open). Slow.
+#[tauri::command]
+async fn watch_scan(state: St<'_>, id: String) -> Result<Watch, String> {
+    let (w, nodes, net) = {
+        let s = state.settings.lock().unwrap();
+        let w = s.watches.get(&s.network).and_then(|l| l.iter().find(|w| w.id == id)).cloned().ok_or("Bu izleme cüzdanı bulunamadı.")?;
+        (w, s.pool_nodes(), s.network())
+    };
+    if orko_grin_core::watch_progress() >= 0 {
+        return Err("Başka bir tarama sürüyor; bitince tekrar dene.".into());
+    }
+    let (key, since) = (w.key.clone(), w.since);
+    let (total, tip, outs) = blocking(move || orko_grin_core::watch_scan(net, &nodes, &key, since)).await?;
+    let out = {
+        let mut s = state.settings.lock().unwrap();
+        let net = s.network.clone();
+        let w = s.watches.entry(net).or_default().iter_mut().find(|x| x.id == id).ok_or("Bu izleme cüzdanı bulunamadı.")?;
+        w.total = amount_to_hr_string(total, true);
+        w.at = now_secs();
+        w.tip = tip;
+        w.outputs = outs.into_iter().map(|o| ViewOutput { commit: o.commit, value: amount_to_hr_string(o.value, true), height: o.height, coinbase: o.coinbase }).collect();
+        w.outputs.sort_by(|a, b| b.height.cmp(&a.height));
+        w.clone()
+    };
+    state.save_settings()?;
+    Ok(out)
+}
+
+/// Percent of the running watch-only scan, -1 when none runs.
+#[tauri::command]
+fn watch_progress() -> i32 {
+    orko_grin_core::watch_progress()
 }
 
 // ------------------------------------------------------------------ outputs (coins) of the open wallet
@@ -2733,6 +2860,10 @@ async fn invoice_pay(state: St<'_>, text: String, password: Option<String>) -> R
 #[derive(Clone, Serialize)]
 struct PriceDto {
     currency: String,
+    /// Where this price came from: "orkoswap", "coingecko" or "cmc".
+    source: String,
+    /// The source chosen in Settings could not be reached, so `source` is Orkoswap instead.
+    fallback: bool,
     price: f64,
     /// Unix seconds of the reading.
     at: i64,
@@ -2740,7 +2871,60 @@ struct PriceDto {
     stale: bool,
 }
 
-static PRICE_CACHE: Mutex<Option<(Instant, HashMap<String, (f64, bool)>, i64)>> = Mutex::new(None);
+static PRICE_CACHE: Mutex<Option<(Instant, String, HashMap<String, (f64, bool)>, i64)>> = Mutex::new(None);
+
+/// CoinGecko's market price of grin in BTC and USD (USD stands in for USDT).
+fn fetch_coingecko() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+    let v: serde_json::Value = ureq::get("https://api.coingecko.com/api/v3/simple/price?ids=grin&vs_currencies=btc,usd")
+        .set("User-Agent", "OrkoWallet")
+        .timeout(Duration::from_secs(15))
+        .call()?
+        .into_json()?;
+    let g = v.get("grin").ok_or_else(|| anyhow::anyhow!("no grin price"))?;
+    let mut out = HashMap::new();
+    for (k, cur) in [("btc", "btc"), ("usd", "usdt")] {
+        if let Some(p) = g.get(k).and_then(|x| x.as_f64()).filter(|p| p.is_finite() && *p > 0.0) {
+            out.insert(cur.to_string(), (p, false));
+        }
+    }
+    Ok(out)
+}
+
+/// CoinMarketCap's public quote of grin (CMC id 3709) in BTC (id 1) and USD (id 2781). The page API
+/// has no fixed contract, so the reader looks for the price under the names it has used.
+fn fetch_cmc() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+    let v: serde_json::Value = ureq::get("https://api.coinmarketcap.com/data-api/v3/cryptocurrency/quote/latest?id=3709&convertId=1,2781")
+        .set("User-Agent", "OrkoWallet")
+        .timeout(Duration::from_secs(15))
+        .call()?
+        .into_json()?;
+    Ok(cmc_prices(&v))
+}
+
+fn cmc_prices(v: &serde_json::Value) -> HashMap<String, (f64, bool)> {
+    let coin = v.pointer("/data/0").or_else(|| v.get("data")).unwrap_or(v);
+    let quotes = coin.get("quotes").or_else(|| coin.get("quote")).cloned().unwrap_or_default();
+    let list: Vec<(String, serde_json::Value)> = match quotes {
+        serde_json::Value::Array(a) => a.into_iter().map(|q| {
+            let n = q.get("name").or_else(|| q.get("convertId")).or_else(|| q.get("symbol")).map(|x| x.to_string().trim_matches('"').to_string()).unwrap_or_default();
+            (n, q)
+        }).collect(),
+        serde_json::Value::Object(m) => m.into_iter().collect(),
+        _ => vec![],
+    };
+    let mut out = HashMap::new();
+    for (name, q) in list {
+        let cur = match name.to_ascii_uppercase().as_str() {
+            "1" | "BTC" => "btc",
+            "2781" | "USD" | "825" | "USDT" => "usdt",
+            _ => continue,
+        };
+        if let Some(p) = q.get("price").and_then(|x| x.as_f64()).filter(|p| p.is_finite() && *p > 0.0) {
+            out.entry(cur.to_string()).or_insert((p, false));
+        }
+    }
+    out
+}
 
 fn fetch_ticker() -> anyhow::Result<HashMap<String, (f64, bool)>> {
     let v: serde_json::Value = ureq::get("https://orkoswap.io/api/v1/ticker")
@@ -2763,24 +2947,36 @@ fn fetch_ticker() -> anyhow::Result<HashMap<String, (f64, bool)>> {
 
 #[tauri::command]
 async fn grin_price(state: St<'_>) -> Result<Option<PriceDto>, String> {
-    let (cur, net) = {
+    let (cur, net, src) = {
         let s = state.settings.lock().unwrap();
-        (s.price.clone(), s.network())
+        (s.price.clone(), s.network(), match s.price_source.as_str() { "coingecko" => "coingecko", "cmc" => "cmc", _ => "orkoswap" })
     };
     if !["btc", "usdt"].contains(&cur.as_str()) || net != Network::Mainnet {
         return Ok(None);
     }
-    let fresh = PRICE_CACHE.lock().unwrap().as_ref().filter(|c| c.0.elapsed() < Duration::from_secs(300)).cloned();
+    let fresh = PRICE_CACHE.lock().unwrap().as_ref().filter(|c| c.0.elapsed() < Duration::from_secs(300) && c.1 == src).cloned();
     let (map, at) = match fresh {
-        Some((_, m, at)) => (m, at),
+        Some((_, _, m, at)) => (m, at),
         None => {
-            let m = blocking(fetch_ticker).await?;
+            // CoinGecko is not reachable everywhere: then the Orkoswap price is used (and named as such).
+            let got = match src {
+                "coingecko" => blocking(fetch_coingecko).await.ok(),
+                "cmc" => blocking(fetch_cmc).await.ok(),
+                _ => None,
+            };
+            let (m, used) = match got {
+                Some(m) if !m.is_empty() => (m, src),
+                _ => (blocking(fetch_ticker).await?, "orkoswap"),
+            };
+            let mut m = m;
+            m.insert("_source".into(), (match used { "coingecko" => 1.0, "cmc" => 2.0, _ => 0.0 }, false));
             let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            *PRICE_CACHE.lock().unwrap() = Some((Instant::now(), m.clone(), at));
+            *PRICE_CACHE.lock().unwrap() = Some((Instant::now(), src.to_string(), m.clone(), at));
             (m, at)
         }
     };
-    Ok(map.get(&cur).map(|&(price, stale)| PriceDto { currency: cur, price, at, stale }))
+    let used = match map.get("_source").map(|x| x.0 as u8) { Some(1) => "coingecko", Some(2) => "cmc", _ => "orkoswap" };
+    Ok(map.get(&cur).map(|&(price, stale)| PriceDto { currency: cur, source: used.to_string(), fallback: used != src, price, at, stale }))
 }
 
 /// What the "run your own node" dialog shows before the first start.
@@ -4052,6 +4248,12 @@ pub fn run() {
             verify_proof,
             view_key,
             view_scan,
+            watches_list,
+            watch_add,
+            watch_remove,
+            watch_rename,
+            watch_scan,
+            watch_progress,
             outputs_list,
             slatepack_save,
             qr_decode,
@@ -4082,6 +4284,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs the internet"]
+    fn price_sources_answer() {
+        for (name, m) in [("orkoswap", fetch_ticker()), ("coingecko", fetch_coingecko()), ("cmc", fetch_cmc())] {
+            let m = match m {
+                Ok(m) => m,
+                Err(e) if name != "orkoswap" => {
+                    println!("{name} unreachable here (the app falls back to Orkoswap and says so): {e}");
+                    continue;
+                }
+                Err(e) => panic!("{name}: {e}"),
+            };
+            println!("{name}: {m:?}");
+            assert!(m.get("usdt").map(|p| p.0 > 0.0).unwrap_or(false), "{name} has no usdt price");
+            assert!(m.get("btc").map(|p| p.0 > 0.0).unwrap_or(false), "{name} has no btc price");
+        }
+    }
+
+    #[test]
+    fn cmc_quotes_are_read_in_both_shapes() {
+        let a = serde_json::json!({"data": [{"id": 3709, "quotes": [{"name": "1", "price": 2.9e-7}, {"name": "2781", "price": 0.016}]}]});
+        let m = cmc_prices(&a);
+        assert_eq!(m.get("btc").map(|p| p.0), Some(2.9e-7));
+        assert_eq!(m.get("usdt").map(|p| p.0), Some(0.016));
+        let b = serde_json::json!({"data": {"quote": {"USD": {"price": 0.02}, "BTC": {"price": 3e-7}}}});
+        let m = cmc_prices(&b);
+        assert_eq!(m.get("usdt").map(|p| p.0), Some(0.02));
+        assert_eq!(m.get("btc").map(|p| p.0), Some(3e-7));
+        assert!(cmc_prices(&serde_json::json!({"status": "error"})).is_empty());
+    }
 
     #[test]
     fn grin_links_are_parsed_strictly() {

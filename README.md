@@ -62,10 +62,11 @@ Get the file for your system from the **[latest release](../../releases/latest)*
 | ✅ **A summary before every payment** | Recipient (with the name from your address book), amount, network fee, total and its approximate BTC/USDT value. Nothing leaves before *Confirm and send*. |
 | 🧾 **Payment requests** | *Receive → Ask for a set amount*: the payer opens the request, sees the amount and pays. |
 | 📒 **Address book and notes** | Save recipients by name and pick them in Send; add a note to any transaction (also in the CSV export). |
-| 💱 **Value in BTC or USDT** | Optional, under the balance and in Send, from the Orkoswap market price. |
-| 🖥️ **Run your own node, your way** | Sync from the network or start from a recent snapshot; see the free disk space and choose (or move) the chain data folder. *Light* mode for small computers, *Share my node* to help other wallets. |
+| 💱 **Grin price** | In the top bar, with the approximate value in BTC or USDT under the balance. Source: Orkoswap, CoinGecko or CoinMarketCap. |
+| 👁️ **Watch-only wallets** | Add a wallet by its view key from the wallet list and follow its balance. It cannot spend. |
+| 🖥️ **Run your own node, simply** | Sync from the network or quick start from a community snapshot (about 4.3 GB); choose or move the chain data folder. *Light* mode for small computers, *Share my node* to help other wallets. |
 | 🛡️ **Disk space guard** | The node stops cleanly when the disk is nearly full; stopping answers at once and shows what it is finishing. |
-| 🔍 **Wallet tools** | Verify a payment proof, view key and watch-only, and the list of your outputs (*Settings → Backup*). |
+| 🔍 **Wallet tools** | Verify a payment proof, show the view key, and list your outputs (*Settings → Backup*). |
 | 📷 **QR from a picture and Slatepack files** | Read a QR from a photo or screenshot (the camera on Android); save and open `.slatepack` files. |
 | 🔗 **`grin:` links (Windows)** | Optional: a payment link on a website opens Send already filled in. |
 | 💾 **Settings backup** | Address book, notes, node list and preferences in one file for a new device. |
@@ -185,9 +186,13 @@ The default is the black-and-yellow Grin look. Prefer the blue Orko colours? Pic
 
 ### Fresh in 0.3.3
 
-| A summary before every payment | Run your own node: you choose how it starts |
+| A summary before every payment | Run your own node: two simple choices |
 |---|---|
-| ![Send: recipient, amount, network fee and total before confirming](docs/screenshots/send-confirm.png) | ![Run your own node: sync from the network or from a snapshot, and the folder for the chain data](docs/screenshots/node-start.png) |
+| ![Send: recipient, amount, network fee and total before confirming](docs/screenshots/send-confirm.png) | ![Run your own node: sync from the network or quick start from a snapshot, and the folder for the chain data](docs/screenshots/node-start.png) |
+
+| Watch-only wallets | The wallet list |
+|---|---|
+| ![A watch-only wallet: balance, approximate value and incoming coins, with a note that it cannot spend](docs/screenshots/watch-only.png) | ![The wallet list with a watched wallet and the tiles to add one](docs/screenshots/wallets-dark.png) |
 
 | Payment requests | Wallet tools |
 |---|---|
@@ -197,7 +202,7 @@ The default is the black-and-yellow Grin look. Prefer the blue Orko colours? Pic
 
 | Clearer history | Fast sync, optional |
 |---|---|
-| ![A transaction with the essentials and a Details fold](docs/screenshots/tx-details.png) | ![Settings, Node: Fast sync](docs/screenshots/settings-fastsync.png) |
+| ![A transaction with the essentials and a Details fold](docs/screenshots/tx-details.png) | ![Settings, Node: node setup and quick start](docs/screenshots/settings-fastsync.png) |
 
 ### Compact layout: phone and small windows
 

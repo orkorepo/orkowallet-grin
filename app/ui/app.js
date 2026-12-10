@@ -211,6 +211,7 @@ async function boot() {
   chip.hidden = s.network === 'mainnet';
   chip.textContent = NET_LABEL()[s.network] || s.network;
   pollNode();
+  refreshPrice();
   setupIdleLock();
   setupWindow();
   checkUpdate();
@@ -281,7 +282,109 @@ function renderWallets() {
   });
   show('wallets');
   loadTrash();
+  renderWatches();
 }
+// ------------------------------------------------------------------ watch-only wallets (view key, no seed: read only)
+const EYE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+async function renderWatches() {
+  let list = [];
+  try { list = await invoke('watches_list'); } catch { /* older backend */ }
+  state.watches = list;
+  $('wl-watch').hidden = !list.length;
+  const ul = $('wl-watch-list'); ul.replaceChildren();
+  list.forEach((w) => {
+    const li = el('li', 'wrow');
+    const av = el('span', 'avatar eye'); av.innerHTML = EYE_SVG;
+    const mid = el('div', 'wmid'); mid.append(el('div', 'wname', w.name));
+    mid.append(el('div', 'wmeta', w.total ? t('Yalnızca izleme · {a} ツ · {when}', { a: w.total, when: ago(w.at) }) : t('Yalnızca izleme · henüz okunmadı')));
+    li.append(av, mid, el('span', 'chip', t('İzleme')));
+    const b = el('button', 'btn btn-primary', t('Aç')); b.type = 'button';
+    b.addEventListener('click', () => openWatch(w));
+    li.append(b); ul.append(li);
+  });
+}
+$('wt-form').addEventListener('submit', async (e) => {
+  e.preventDefault(); err('wt-error');
+  await busy($('wt-go'), async () => {
+    try {
+      const w = await invoke('watch_add', { name: $('wt-name').value, key: $('wt-key').value, since: $('wt-since').value });
+      $('dlg-watch').close(); openWatch(w, true);
+    } catch (x) { err('wt-error', E(x)); }
+  });
+});
+function openWatch(w, scanNow) {
+  state.watch = w;
+  $('ws-name').textContent = w.name; $('ws-account').textContent = `· ${t('izleme')}`; $('wallet-label').hidden = false;
+  paintWatch(); show('watch');
+  if (scanNow || !w.total) scanWatch();
+}
+function paintWatch() {
+  const w = state.watch; if (!w) return;
+  $('wv-name').textContent = w.name;
+  $('wv-total').textContent = w.total || '–';
+  $('wv-key').textContent = w.key;
+  $('wv-count').textContent = w.total ? fmtNum(w.outputs.length) : '–';
+  $('wv-at').textContent = w.at ? ago(w.at) : '–';
+  $('wv-tip').textContent = w.tip ? fmtNum(w.tip) : '–';
+  $('wv-since').textContent = w.since > 1 ? fmtNum(w.since) : t('en baş');
+  const g = Number(String(w.total || '').replace(/[^\d.]/g, ''));
+  const f = w.total && state.price ? fiatText(g) : '';
+  $('wv-fiat').hidden = !f; $('wv-fiat').textContent = f;
+  const ul = $('wv-outs'); ul.replaceChildren();
+  w.outputs.slice(0, 300).forEach((o) => {
+    const row = el('div', 'tx'); row.style.cursor = 'default';
+    const ico = el('span', 'tx-ico'); ico.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const mid = el('div'); mid.append(el('div', 'tx-title', o.coinbase ? t('Madencilik ödülü') : t('Gelen para')),
+      el('div', 'tx-meta', t('blok {h}', { h: fmtNum(o.height) })));
+    row.append(ico, mid, el('span', 'tx-amt', `+${o.value} ツ`)); row.title = o.commit;
+    const li = el('li'); li.append(row); ul.append(li);
+  });
+  $('wv-outs-n').textContent = w.total ? t('{n} para', { n: w.outputs.length }) : '';
+  $('wv-empty').hidden = !w.total || w.outputs.length > 0;
+}
+let watchTimer = 0;
+async function scanWatch() {
+  const w = state.watch; if (!w) return;
+  err('wv-error'); $('wv-banner').hidden = false; $('wv-scan').disabled = true;
+  $('wv-scan-text').textContent = t('Zincir okunuyor… birkaç dakika sürebilir.'); $('wv-fill').style.width = '0%';
+  clearInterval(watchTimer);
+  watchTimer = setInterval(async () => {
+    const p = await invoke('watch_progress').catch(() => -1);
+    if (p >= 0) { $('wv-fill').style.width = `${p}%`; $('wv-scan-text').textContent = t('Zincir okunuyor… %{p}', { p }); }
+  }, 1000);
+  try {
+    const r = await invoke('watch_scan', { id: w.id });
+    if (state.watch && state.watch.id === r.id) { state.watch = r; paintWatch(); }
+  } catch (x) { err('wv-error', E(x)); }
+  clearInterval(watchTimer); watchTimer = 0;
+  $('wv-banner').hidden = true; $('wv-scan').disabled = false;
+}
+$('wv-scan').addEventListener('click', scanWatch);
+$('wv-back').addEventListener('click', () => { state.watch = null; renderWallets(); });
+$('wv-rename').addEventListener('click', () => {
+  const card = $('wv-rename').closest('.card');
+  if (card.querySelector('#wv-newname')) return;
+  const inp = el('input'); inp.id = 'wv-newname'; inp.maxLength = 40; inp.value = state.watch.name;
+  const ok = el('button', 'btn btn-sm btn-primary', t('Kaydet')); ok.type = 'button';
+  const row = el('div', 'row'); row.append(inp, ok); card.append(row); inp.focus(); inp.select();
+  ok.addEventListener('click', async () => {
+    try {
+      await invoke('watch_rename', { id: state.watch.id, name: inp.value });
+      state.watch.name = inp.value.trim(); $('ws-name').textContent = state.watch.name; paintWatch(); row.remove();
+    } catch (x) { err('wv-error', E(x)); }
+  });
+});
+let wvArmed = 0;
+$('wv-remove').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  if (!wvArmed) { // second click confirms
+    b.textContent = t('Emin misin? Tekrar tıkla');
+    wvArmed = setTimeout(() => { wvArmed = 0; b.textContent = t('Listeden kaldır'); }, 4000); return;
+  }
+  clearTimeout(wvArmed); wvArmed = 0; b.textContent = t('Listeden kaldır');
+  try { await invoke('watch_remove', { id: state.watch.id }); state.watch = null; renderWallets(); toast(t('İzleme cüzdanı kaldırıldı')); } catch (x) { err('wv-error', E(x)); }
+});
+
 // Recently deleted wallets (kept 30 days): restore or remove for good.
 async function loadTrash() {
   let items = [];
@@ -658,19 +761,39 @@ function sendFiat() {
   const txt = on && g > 0 ? fiatText(g) : '';
   box.hidden = !txt; box.textContent = txt;
 }
-// "≈ 0.0012 BTC" under the spendable balance, when turned on in Settings (the backend caches the price 5 min).
+const PRICE_SRC = { orkoswap: 'Orkoswap', coingecko: 'CoinGecko', cmc: 'CoinMarketCap' };
+/** The grin price (backend caches it 5 min) into state.price and the top bar chip; null when turned off. */
+async function refreshPrice(force) {
+  const cur = state.status?.settings?.price;
+  const chip = $('price-chip');
+  if (!cur || cur === 'off' || state.status.network !== 'mainnet') { state.price = null; chip.hidden = true; return null; }
+  if (force) state.price = null;
+  try { state.price = await invoke('grin_price'); } catch { /* keep the last price */ }
+  const p = state.price;
+  if (!p) { chip.hidden = true; return null; }
+  const v = p.currency === 'btc' ? p.price.toFixed(8) : p.price.toFixed(p.price < 1 ? 4 : 2);
+  chip.replaceChildren(document.createTextNode('1 ツ = '), el('b', '', v), document.createTextNode(` ${p.currency.toUpperCase()}`));
+  const wanted = PRICE_SRC[state.status.settings.price_source] || 'Orkoswap';
+  const warn = p.fallback ? t('{src} kaynağına ulaşılamadı; Orkoswap fiyatı gösteriliyor.', { src: wanted }) : '';
+  if (warn) chip.append(el('span', 'price-warn', '⚠'));
+  chip.classList.toggle('warn', !!warn);
+  chip.title = (warn ? `${warn}\n` : '') + t('1 GRIN = {p} {c} · {src} · {time}', { p: p.price, c: p.currency.toUpperCase(), src: PRICE_SRC[p.source] || p.source, time: fmtDate(p.at) })
+    + (p.stale ? ` · ${t('(son 24 saatte işlem yok)')}` : '');
+  $('set-price-warn').hidden = !warn; $('set-price-warn').textContent = warn;
+  chip.hidden = false;
+  return p;
+}
+setInterval(() => { if (!document.hidden) refreshPrice(); }, 5 * 60000);
+$('price-chip').addEventListener('click', () => openDialog('settings:general'));
+// "≈ 0.0012 BTC" under the spendable balance, when turned on in Settings.
 async function paintPrice() {
   const box = $('b-fiat');
-  const cur = state.status?.settings?.price;
-  if (!cur || cur === 'off' || state.status.network !== 'mainnet') { box.hidden = true; return; }
-  let p = null;
-  try { p = await invoke('grin_price'); } catch { /* keep the last line */ return; }
+  const p = await refreshPrice();
   const grin = Number(String(state.overview?.spendable || '0').replace(/[^\d.]/g, ''));
   if (!p || !Number.isFinite(grin)) { box.hidden = true; return; }
-  state.price = p;
   const txt = fiatText(grin) + (p.stale ? ` ${t('(son 24 saatte işlem yok)')}` : '');
   setText(box, txt);
-  box.title = t('1 GRIN = {p} {c} · Orkoswap son işlem · {time}', { p: p.price, c: p.currency.toUpperCase(), time: fmtDate(p.at) });
+  box.title = t('1 GRIN = {p} {c} · {src} · {time}', { p: p.price, c: p.currency.toUpperCase(), src: PRICE_SRC[p.source] || p.source, time: fmtDate(p.at) });
   box.hidden = false;
 }
 async function paint(quick) {
@@ -1457,17 +1580,28 @@ function tickTimes() {
 setInterval(() => { if (!document.hidden) tickTimes(); }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickTimes(); });
 
-/** Keep `ul` equal to `items` by touching only what changed (rows keep identity, so nothing jumps). */
+/** Keep `ul` equal to `items` by touching only what changed (rows keep identity, so nothing jumps).
+ *  Items with a key already seen are skipped and every keyed row not in `items` is removed: a list with
+ *  repeated keys (a syncing node reports the genesis block many times) used to leave rows behind on
+ *  every poll, which piled up to hundreds of thousands of hidden rows over hours. */
 function syncList(ul, items, key, make, update) {
-  const live = new Map([...ul.children].filter((li) => li.dataset.k).map((li) => [li.dataset.k, li]));
+  const live = new Map();
+  for (const li of [...ul.children]) {
+    if (!li.dataset.k) continue;
+    if (live.has(li.dataset.k)) li.remove(); else live.set(li.dataset.k, li);
+  }
   const firstFill = !ul.dataset.init;
-  const order = items.map((it) => {
+  const seen = new Set();
+  const order = [];
+  for (const it of items) {
     const k = String(key(it));
+    if (seen.has(k)) continue;
+    seen.add(k);
     let li = live.get(k);
     if (li) { live.delete(k); update(li, it); }
     else { li = make(it); li.dataset.k = k; update(li, it); if (!firstFill) replay(li, 'enter'); }
-    return li;
-  });
+    order.push(li);
+  }
   live.forEach((li) => li.remove());
   order.forEach((li, i) => { if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null); });
   if (items.length) ul.dataset.init = '1';
@@ -1514,7 +1648,12 @@ function syncEta(phase, v) {
 let stopAt = 0; // when Stop was pressed: the panel shows how long the clean shutdown takes
 async function pollNode() {
   let n;
-  try { n = await invoke('node_view'); } catch { return; }
+  clearTimeout(nodeTimer);
+  try { n = await invoke('node_view'); } catch {
+    // keep polling: one failed call must not freeze the panel ("updated 95 s ago" forever)
+    nodeTimer = setTimeout(pollNode, 10000);
+    return;
+  }
   const v = n.view || {};
   const integrated = n.mode === 'integrated';
   $('nodebar').dataset.mode = integrated ? 'integrated' : 'remote';
@@ -1571,14 +1710,14 @@ async function pollNode() {
 
   // Peers
   const pl = $('nb-peers');
-  syncList(pl, v.peers || [], (p) => p.addr,
+  syncList(pl, (v.peers || []).slice(0, 40), (p) => p.addr, // the card shows a handful; never build hundreds of rows
     (p) => { const li = el('li'); li.append(el('div', 'a', p.addr), el('div', 'm', '')); return li; },
     (li, p) => { setText(li.querySelector('.m'), `${p.user_agent} · ${p.direction === 'Inbound' ? t('gelen') : t('giden')} · ${fmtNum(p.height)}`); });
   placeholder(pl, (v.peers || []).length ? '' : integrated ? t('Henüz eş yok') : t('Eş bilgisi uzak node\'larda görünmez; kendi node\'unu çalıştırınca burada listelenir.'));
 
   // Blocks: the age of each block keeps counting by itself
   const bl = $('nb-blocks');
-  syncList(bl, v.blocks || [], (b) => b.hash,
+  syncList(bl, v.blocks || [], (b) => `${b.height}:${b.hash}`,
     (b) => {
       const li = el('li');
       const age = el('span', 'd'); age.dataset.ago = String(b.time); age.textContent = ageShort(b.time);
@@ -1654,7 +1793,7 @@ $('cl-min').addEventListener('click', () => closeChoice('tray'));
 // "Run your own node": choose a normal sync or a snapshot, and (desktop) where the chain data goes.
 function fillNodeStart(p) {
   $('ns-dir').textContent = p.dir;
-  $('ns-free').textContent = p.free_gb != null ? t('Boş alan: {gb} GB', { gb: p.free_gb.toFixed(1) }) : '';
+  $('ns-free').textContent = p.free_gb != null ? `· ${t('Boş alan: {gb} GB', { gb: p.free_gb.toFixed(1) })}` : '';
   $('ns-dir-box').hidden = !p.dir_ok;
   $('ns-dir-new').value = p.custom || '';
   $('ns-dir-default').hidden = !p.custom;
@@ -1663,9 +1802,11 @@ function fillNodeStart(p) {
   $('ns-fast-card').hidden = !p.fast_ok;
   if (!p.fast_ok) document.querySelector('input[name="nsmode"][value="p2p"]').checked = true;
   $('ns-has-data').hidden = !p.has_data;
+  $('ns-low').hidden = !(p.free_gb != null && p.free_gb < 15); // snapshot + unpacked chain need room
+  if (!p.dir_ok) $('ns-dir-box').open = false;
 }
-$('nb-start').addEventListener('click', async (e) => {
-  await busy(e.currentTarget, async () => {
+async function openNodeStart(btn) {
+  await busy(btn, async () => {
     try {
       const p = await invoke('node_prepare');
       closeDialogs(); err('ns-error');
@@ -1674,7 +1815,8 @@ $('nb-start').addEventListener('click', async (e) => {
       $('dlg-nodestart').showModal();
     } catch (x) { $('nb-error').textContent = E(x); }
   });
-});
+}
+$('nb-start').addEventListener('click', (e) => openNodeStart(e.currentTarget));
 async function setNodeDir(dir) {
   err('ns-error');
   try { fillNodeStart(await invoke('node_set_dir', { dir })); toast(t('Kaydedildi')); } catch (x) { err('ns-error', E(x)); }
@@ -1743,19 +1885,8 @@ async function fsRefresh() {
   if (v.active && !fsTimer) fsTimer = setInterval(fsRefresh, 1500);
   if (!v.active && fsTimer) { clearInterval(fsTimer); fsTimer = 0; }
 }
-let fsArmed = 0;
-$('fs-go').addEventListener('click', async (e) => {
-  const b = e.currentTarget;
-  if (!fsArmed) { // second tap confirms: it replaces a half-synced chain
-    b.textContent = t('Emin misin? Tekrar dokun');
-    fsArmed = setTimeout(() => { fsArmed = 0; b.textContent = t('Anlık görüntüden indir'); }, 5000);
-    return;
-  }
-  clearTimeout(fsArmed); fsArmed = 0; b.textContent = t('Anlık görüntüden indir');
-  $('fs-error').textContent = '';
-  $('fs-state').textContent = t('Hazırlanıyor… (çalışan node önce kapatılır)');
-  try { await invoke('fastsync_start'); fsRefresh(); pollNode(); } catch (x) { $('fs-state').textContent = ''; $('fs-error').textContent = E(x); }
-});
+// One way in: Settings opens the same "run your own node" dialog as the node panel's Start button.
+$('fs-go').addEventListener('click', (e) => openNodeStart(e.currentTarget));
 $('fs-cancel').addEventListener('click', async () => { try { await invoke('fastsync_cancel'); } catch { /* ignore */ } });
 
 // ------------------------------------------------------------------ node pool dialog
@@ -1872,6 +2003,13 @@ function openDialog(name) {
     $('dlg-send').showModal(); $('s-addr').focus();
     return;
   }
+  if (name === 'watch') {
+    $('wt-name').value = ''; $('wt-key').value = ''; err('wt-error');
+    fillSince($('wt-since'), true);
+    [...$('wt-since').options].filter((o) => o.value === 'never').forEach((o) => o.remove());
+    $('dlg-watch').showModal(); $('wt-name').focus();
+    return;
+  }
   if (name === 'receive') {
     const a = state.overview?.address || '';
     $('r-addr').textContent = a || '–';
@@ -1928,10 +2066,10 @@ $('set-save').addEventListener('click', async () => {
       min_confirmations: Math.min(10, Math.max(1, Number($('set-minconf').value) || 10)),
       retry: $('set-retry').checked, retry_minutes: Math.min(240, Math.max(1, Number($('set-retry-min').value) || 30)),
     };
-    await invoke('save_settings', { theme, palette, price: $('set-price').value, updateCheck: $('set-update').checked, notifyPayments, notifyTor, closeToTray, closeAsk, language, autoLockMinutes: minutes, node, send });
+    await invoke('save_settings', { theme, palette, price: $('set-price').value, priceSource: $('set-price-src').value, updateCheck: $('set-update').checked, notifyPayments, notifyTor, closeToTray, closeAsk, language, autoLockMinutes: minutes, node, send });
     state.status = await invoke('status'); applyTheme(theme); applyPalette(palette);
     if (language !== s.language) applyLanguage(language);
-    if (state.open) paintPrice();
+    refreshPrice(true).then(() => { if (state.open) paintPrice(); if (state.watch) paintWatch(); });
     if (!s.update_check && state.status.settings.update_check) checkUpdate();
     autoLockMs = minutes * 60000;
     $('dlg-settings').close(); toast(t('Kaydedildi'));
@@ -1961,6 +2099,7 @@ function applyLanguage(pref) {
 // of categories (data-level="menu"), a tap opens one (data-level="pane"), the back arrow returns.
 const SHEET = matchMedia('(max-width: 720px)');
 function fillSettingsForm() {
+  $('about-line').textContent = t('OrkoWallet – Grin {v} · grin-wallet 5.5.1 ve grin 5.5.2 resmi kütüphaneleri · Tor 0.4.9.16 · Orkoswap', { v: state.status.version || '' });
   const s = state.status.settings;
   syncTorMode();
   fsRefresh();
@@ -1968,6 +2107,7 @@ function fillSettingsForm() {
   $('set-box').dataset.wallet = state.open ? '1' : '0';
   $('set-lang').value = s.language;
   $('set-price').value = ['btc', 'usdt'].includes(s.price) ? s.price : 'off';
+  $('set-price-src').value = ['coingecko', 'cmc'].includes(s.price_source) ? s.price_source : 'orkoswap';
   document.querySelectorAll('input[name="theme"]').forEach((r) => { r.checked = r.value === s.theme; });
   document.querySelectorAll('input[name="palette"]').forEach((r) => { r.checked = r.value === (s.palette === 'orko' ? 'orko' : 'grin'); });
   $('set-notify-pay').checked = s.notify_payments !== false;
@@ -1983,7 +2123,6 @@ function fillSettingsForm() {
   $('nd-pool-title').textContent = t('Node havuzu ({net})', { net: NET_LABEL()[state.status.network] });
   $('nd-auto').checked = s.node.autostart; $('nd-archive').checked = s.node.archive; $('nd-light').checked = !!s.node.light; $('nd-public').checked = !!s.node.public;
   $('set-links').checked = !!s.grin_links; err('links-error'); err('set-export-error'); $('set-export-note').textContent = '';
-  if ($('vw-since').options.length === 0) fillSince($('vw-since'), false);
   $('links-box').hidden = !/Windows/.test(navigator.userAgent) || !!window.OrkoAndroid; // Windows desktop only
   $('set-update').checked = !!s.update_check;
   err('ct-error'); loadContacts().then(renderContactList);
@@ -2113,6 +2252,7 @@ function setSendMethod(m) {
   $('s-method-desc').textContent = tor ? torNote() : slatepackOnly() ? t('Yalnızca Slatepack modu: bir Slatepack metni oluşturulur. Onu alıcıya mesajla, e-postayla ya da QR ile ilet; alıcının geri verdiği yanıtı buraya yapıştırınca ödeme tamamlanır.') : t('Alıcı çevrimdışıysa ya da Tor kullanamıyorsa: bir Slatepack metni oluşturulur. Onu alıcıya mesajla, e-postayla ya da QR ile ilet; alıcı yanıtı geri verince buraya yapıştırıp tamamlarsın.');
   $('s-addr-field').hidden = !tor; // Slatepack mode needs only the amount
   if (!tor) $('s-addr').value = '';
+  syncContactSave();
   $('s-addr-l').textContent = t('Alıcının adresi');
   $('s-addr-hint').textContent = t('grin1… ile başlar. Adresi yazınca alıcının çevrimiçi olup olmadığı otomatik kontrol edilir.');
   $('s-submit').textContent = t('Devam'); // step 1 of 2: the summary comes next
@@ -2361,22 +2501,6 @@ $('vk-show').addEventListener('click', async (e) => {
     catch (x) { err('vk-error', E(x)); }
   });
 });
-$('vw-go').addEventListener('click', async (e) => {
-  err('vw-error'); $('vw-result').textContent = ''; $('vw-list').replaceChildren();
-  const key = $('vw-key').value.trim();
-  if (!/^[0-9a-fA-F]{64}$/.test(key)) return err('vw-error', t('Görüntüleme anahtarı 64 karakter (0-9, a-f) olmalı.'));
-  $('vw-result').textContent = t('Taranıyor… birkaç dakika sürebilir.');
-  await busy(e.currentTarget, async () => {
-    try {
-      const r = await invoke('view_scan', { key, since: $('vw-since').value });
-      $('vw-result').textContent = t('Bakiye: {a} ツ · {n} çıktı', { a: r.total, n: r.outputs.length });
-      r.outputs.slice(0, 200).forEach((o) => {
-        const li = el('li'); li.append(el('span', 'u', `${o.value} ツ`), el('span', 'm', t('blok {h}', { h: fmtNum(o.height) }) + (o.coinbase ? ` · ${t('madencilik')}` : '')));
-        li.title = o.commit; $('vw-list').append(li);
-      });
-    } catch (x) { $('vw-result').textContent = ''; err('vw-error', E(x)); }
-  });
-});
 $('pv-go').addEventListener('click', async (e) => {
   err('pv-error'); $('pv-result').hidden = true;
   const proof = $('pv-in').value.trim();
@@ -2445,7 +2569,8 @@ function syncContactSave() {
   const known = state.contacts.find((c) => c.address === a);
   $('s-contact-save').hidden = !a || !!known || $('s-addr-field').hidden;
   $('s-contact').value = known ? known.address : '';
-  $('s-contact-row').hidden = $('s-contact').hidden && $('s-contact-save').hidden;
+  // Slatepack needs no address: the address book, "save address" and QR stay out of the way there.
+  $('s-contact-row').hidden = $('s-addr-field').hidden || ($('s-contact').hidden && $('s-contact-save').hidden);
 }
 $('s-contact').addEventListener('change', () => {
   const a = $('s-contact').value; if (!a) return;

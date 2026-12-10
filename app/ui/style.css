@@ -160,7 +160,7 @@ legend { font-weight: 650; padding: 0; margin-bottom: var(--sp-1); }
 .balance-amount .unit { color: var(--text-faint); font-weight: 600; font-size: 1.4rem; }
 .balance-fiat { color: var(--text-dim); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .balance-sub { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
-.balance-sub div { padding: 8px 10px; border-radius: var(--radius); background: var(--bg-2); }
+.balance-sub div { padding: 8px 10px; border-radius: var(--radius); background: var(--bg-2); display: flex; flex-direction: column; justify-content: space-between; gap: 2px; } /* values line up at the bottom even when a label wraps */
 .balance-sub dt { font-size: var(--fs-xs); color: var(--text-faint); }
 .balance-sub dd { margin: 0; font-size: var(--fs-sm); }
 .node-warn { color: var(--warn); font-size: var(--fs-sm); }
@@ -567,8 +567,10 @@ body { min-height: 0; overflow: hidden; }
 li.enter { animation: slidein .55s cubic-bezier(.2, .8, .2, 1); }
 @keyframes cardpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); } 100% { box-shadow: 0 0 0 12px transparent; } }
 .pulse { animation: cardpulse .9s ease-out; }
-@keyframes breathe { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
-.nodebar .dot.ok, .nb-pool .dot.ok { animation: breathe 2.4s ease-out infinite; }
+/* "Alive" ring: only transform and opacity move, so the GPU composites it without repainting the page. */
+@keyframes breathe { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.4); opacity: 0; } }
+.nodebar .dot.ok, .nb-pool .dot.ok { position: relative; }
+.nodebar .dot.ok::after, .nb-pool .dot.ok::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); animation: breathe 2.4s ease-out infinite; pointer-events: none; }
 .bar span { transition: width .7s cubic-bezier(.2, .8, .2, 1); }
 .tx, .wrow, .tile, .btn, .pg, .seg2 button, .chip-radio span { transition: background .15s, border-color .15s, color .15s, transform .12s, box-shadow .15s; }
 .tx:hover { transform: translateX(2px); }
@@ -683,8 +685,9 @@ li.enter { animation: slidein .55s cubic-bezier(.2, .8, .2, 1); }
   /* wallet screen: Wallet tab = balance + history, Tor tab = Tor cards */
   .wallet-grid { display: block; height: auto; max-width: 780px; }
   .col-main, .col-side { gap: 12px; }
-  body[data-mtab="tor"] .col-main { display: none; }
-  body:not([data-mtab="tor"]) .col-side { display: none; }
+  body[data-mtab="tor"] [data-screen="wallet"] .col-main { display: none; }
+  [data-screen="watch"] .col-side { margin-top: 12px; }
+  body:not([data-mtab="tor"]) [data-screen="wallet"] .col-side { display: none; }
   .balance { padding: 16px; }
   .balance-top { flex-direction: column; align-items: stretch; gap: 14px; }
   .balance-amount { font-size: 2.3rem; }
@@ -866,6 +869,11 @@ html[data-platform="mobile"] .winctl { display: none !important; }
 .opt-card span { display: flex; flex-direction: column; gap: 2px; padding: 11px 14px 11px 40px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-2); position: relative; }
 .opt-card span::before { content: ""; position: absolute; left: 14px; top: 14px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); }
 .opt-card small { color: var(--text-faint); font-size: var(--fs-xs); }
+details.ns-dir { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--bg-2); }
+details.ns-dir > summary { cursor: pointer; font-size: var(--fs-sm); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+details.ns-dir > summary .mono { font-size: var(--fs-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+details.ns-dir[open] > summary { margin-bottom: 10px; }
+details.ns-dir .row { margin-top: 8px; }
 .opt-card:hover span { border-color: var(--input-hover); }
 .opt-card input:checked + span { border-color: var(--accent); background: var(--accent-soft); }
 .opt-card input:checked + span::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
@@ -969,3 +977,19 @@ fieldset { min-width: 0; }
 .update-bar[hidden] { display: none; }
 .tx-note { color: var(--text-dim); font-style: italic; }
 @media (max-width: 720px) { .update-bar { left: 16px; bottom: calc(var(--nav-h) + var(--safe-b) + 14px); } }
+
+/* Grin price in the top bar */
+.price-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text-dim); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.price-chip:hover { border-color: var(--input-hover); color: var(--text); }
+.price-chip b { color: var(--text); font-weight: 700; }
+.price-chip.warn { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.price-chip .price-warn { color: var(--warn); }
+@media (max-width: 520px) { .price-chip { padding: 2px 8px; } }
+/* Watch-only wallet */
+.watch-note { display: flex; gap: 12px; align-items: center; margin-bottom: var(--sp-3); border: 1px solid var(--accent); background: var(--accent-soft); }
+.watch-note .tile-ico { flex: none; }
+.watch-note div { display: flex; flex-direction: column; gap: 2px; }
+.watch-note span { color: var(--text-dim); font-size: var(--fs-sm); }
+.wrow .avatar.eye { display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.wrow .avatar.eye svg { width: 20px; height: 20px; }
+.balance-sub .chip { white-space: nowrap; }
