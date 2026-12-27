@@ -60,6 +60,9 @@ Get the file for your system from the **[latest release](../../releases/latest)*
 | ⚡ **Much lighter while it is open** | The interface rests when nothing changes, and the built-in node's panel does less work. |
 | 🌐 **Fewer requests to public nodes** | Only what is new is asked, and less often while the window is minimised or in the tray. |
 | 💱 **Steadier prices** | CoinGecko and CoinMarketCap are asked within their request limits; the last price stays on screen while a source is busy. |
+| 🗂️ **A better node panel** | Fast sync shows its progress there, section titles fold and open with a click, and it scrolls in a small window so peers and blocks are always visible. |
+| 📋 **Paste your phrase anywhere** | A whole recovery phrase lands in order from word 1, whichever box you paste it into. |
+| 🧅 **Bundled Tor first, Arti as a backup** | If the app's own Tor files are missing, the built-in Arti steps in and the wallet tells you. |
 | 📱 **Tidier on small screens** | Settings always stays fully visible, and on Android everything keeps clear of the system bars. |
 
 ### From 0.3.3: easier everyday use

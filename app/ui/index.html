@@ -23,7 +23,7 @@
       <button class="btn btn-sm" id="btn-logout" type="button" hidden title="Çıkış yap: kilitlemeden cüzdan listesine döner. Cüzdan arka planda açık kalır ve ödeme almaya devam eder.">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Çıkış yap</button>
       <button class="icon-btn" data-open="settings" type="button" aria-label="Ayarlar" title="Ayarlar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.1-2.6.1-.9-.1-.9 2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.6-.9L15.8 3h-3.6l-.4 2.6c-.6.2-1.1.5-1.6.9l-2.4-1-2 3.4 2 1.6-.1.9.1.9-2 1.6 2 3.4 2.4-1c.5.4 1 .7 1.6.9l.4 2.6h3.6l.4-2.6c.6-.2 1.1-.5 1.6-.9l2.4 1 2-3.4-2-1.6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.04 5.59L10.17 2.98L13.83 2.98L13.96 5.59L16.57 7.1L18.89 5.9L20.72 9.08L18.53 10.49L18.53 13.51L20.72 14.92L18.89 18.1L16.57 16.9L13.96 18.41L13.83 21.02L10.17 21.02L10.04 18.41L7.43 16.9L5.11 18.1L3.28 14.92L5.47 13.51L5.47 10.49L3.28 9.08L5.11 5.9L7.43 7.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
       </button>
       <div class="winctl">
         <button class="wbtn" id="win-min" type="button" aria-label="Küçült" title="Küçült"><svg viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
@@ -42,6 +42,12 @@
         <div class="nb-sync"><span class="dot" id="nb-dot"></span><span id="nb-sync">Bağlanıyor…</span></div>
         <div class="bar" id="nb-bar" hidden><span id="nb-bar-fill"></span></div>
         <p class="error" id="nb-error"></p>
+        <div class="nb-fs" id="nb-fs" hidden>
+          <strong id="nb-fs-title"></strong>
+          <div class="bar" id="nb-fs-bar" hidden><span id="nb-fs-fill"></span></div>
+          <p class="hint" id="nb-fs-state"></p>
+          <button class="btn btn-sm danger-text" type="button" id="nb-fs-cancel" hidden>Durdur</button>
+        </div>
         <div class="nb-actions">
           <button class="btn btn-sm nb-btn" type="button" data-open="settings:node">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Node ayarları</button>
@@ -53,7 +59,7 @@
       </section>
 
       <section class="nb-card own-only">
-        <div class="nb-card-head"><h3>Header</h3><span class="eq" id="eq-chip" hidden></span></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="header" aria-expanded="true">Header</button></h3><span class="eq" id="eq-chip" hidden></span></div>
         <dl class="grid4">
           <div class="w2"><dt>Hash</dt><dd><button class="hashbtn mono" type="button" id="hd-hash">–</button></dd></div>
           <div><dt>Height</dt><dd class="num" id="hd-height">–</dd></div>
@@ -63,7 +69,7 @@
       </section>
 
       <section class="nb-card">
-        <div class="nb-card-head"><h3>Block</h3></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="block" aria-expanded="true">Block</button></h3></div>
         <dl class="grid4">
           <div class="w2"><dt>Hash</dt><dd><button class="hashbtn mono" type="button" id="bk-hash">–</button></dd></div>
           <div><dt>Height</dt><dd class="num" id="bk-height">–</dd></div>
@@ -73,7 +79,7 @@
       </section>
 
       <section class="nb-card">
-        <div class="nb-card-head"><h3>Data</h3></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="data" aria-expanded="true">Data</button></h3></div>
         <dl class="grid4">
           <div><dt>Main pool</dt><dd class="num" id="d-main">–</dd></div>
           <div><dt>Stem pool</dt><dd class="num" id="d-stem">–</dd></div>
@@ -83,17 +89,17 @@
       </section>
 
       <section class="nb-card own-only grow">
-        <div class="nb-card-head"><h3>Peers</h3></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="peers" aria-expanded="true">Peers</button></h3></div>
         <ul class="peers fit" id="nb-peers"></ul>
       </section>
 
       <section class="nb-card remote-only grow">
-        <div class="nb-card-head"><h3>Node havuzu</h3></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="pool" aria-expanded="true">Node havuzu</button></h3></div>
         <ul class="nb-pool fit" id="nb-pool"></ul>
       </section>
 
       <section class="nb-card grow">
-        <div class="nb-card-head"><h3>Blocks</h3></div>
+        <div class="nb-card-head"><h3><button class="nb-tog" type="button" data-sec="blocks" aria-expanded="true">Blocks</button></h3></div>
         <ul class="blocks fit" id="nb-blocks"></ul>
       </section>
     </aside>

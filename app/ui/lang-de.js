@@ -676,7 +676,6 @@ const LANG_DE = {
   "Başlat": "Starten",
   "Ana ağda birkaç GB yer gerekir. Başka bir klasör seçersen eski klasördeki veri olduğu gibi kalır; istersen sen silebilirsin.": "Das Mainnet braucht einige GB Platz. Wählst du einen anderen Ordner, bleiben die Daten im alten unverändert; du kannst sie selbst löschen.",
   "Boş alan: {gb} GB": "Freier Speicher: {gb} GB",
-  "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.": "Schnell-Sync gestartet; den Fortschritt siehst du unter Einstellungen › Node.",
   "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)": "Node wird beendet… {n} s (er beendet den aktuellen Schritt, damit die Chain-Daten intakt bleiben; auf einem langsamen Computer kann das einige Minuten dauern)",
   "Hazırlanıyor… (çalışan node önce kapatılır)": "Wird vorbereitet… (ein laufender Node wird zuerst beendet)",
   "Kelimeleri kopyala": "Wörter kopieren",
@@ -850,4 +849,8 @@ const LANG_DE = {
   "Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir.": "Grin-Preis. Quelle und Einheit änderst du unter Einstellungen › Allgemein.",
   "ör. Ortak kasa": "z. B. Gemeinsame Kasse",
   "Zincir yüksekliği": "Chain-Höhe",
+  "Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.": "Schnellsync gestartet; den Fortschritt siehst du im Node-Bereich.",
+  "Tor açık (Arti)": "Tor ist an (Arti)",
+  "Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.": "Das eingebaute Arti läuft. Es kann ein paar Minuten dauern, bis deine Adresse im Netzwerk bekannt ist.",
+  "Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.": "Die mitgelieferten Tor-Dateien wurden nicht gefunden, deshalb dient vorerst das eingebaute Arti als Ersatz. Entpacke die ganze ZIP-Datei erneut oder installiere die App neu; beim nächsten Start wird wieder das mitgelieferte Tor genutzt.",
 };

@@ -676,7 +676,6 @@ const LANG_FR = {
   "Başlat": "Démarrer",
   "Ana ağda birkaç GB yer gerekir. Başka bir klasör seçersen eski klasördeki veri olduğu gibi kalır; istersen sen silebilirsin.": "Le réseau principal demande quelques Go d'espace. Si tu choisis un autre dossier, les données de l'ancien restent telles quelles ; tu peux les supprimer toi-même.",
   "Boş alan: {gb} GB": "Espace libre : {gb} Go",
-  "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.": "Synchronisation rapide lancée ; tu peux la suivre dans Réglages › Nœud.",
   "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)": "Arrêt du nœud… {n} s (il termine l'étape en cours pour garder les données de la chaîne intactes ; sur un ordinateur lent, cela peut prendre quelques minutes)",
   "Hazırlanıyor… (çalışan node önce kapatılır)": "Préparation… (un nœud en marche est d'abord arrêté)",
   "Kelimeleri kopyala": "Copier les mots",
@@ -850,4 +849,8 @@ const LANG_FR = {
   "Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir.": "Prix du Grin. Change sa source et son unité dans Réglages › Général.",
   "ör. Ortak kasa": "ex. Caisse commune",
   "Zincir yüksekliği": "Hauteur de la chaîne",
+  "Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.": "Synchronisation rapide lancée ; suivez-la dans le panneau Node.",
+  "Tor açık (Arti)": "Tor est actif (Arti)",
+  "Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.": "Arti, intégré, est en marche. L’annonce de votre adresse sur le réseau peut prendre quelques minutes.",
+  "Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.": "Les fichiers Tor fournis avec l’application sont introuvables ; Arti, intégré, sert de solution de secours pour l’instant. Extrayez de nouveau tout le fichier zip ou réinstallez l’application : le Tor fourni sera réutilisé au prochain démarrage.",
 };

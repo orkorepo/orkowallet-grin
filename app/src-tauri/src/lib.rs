@@ -320,6 +320,19 @@ struct ScanState {
 
 type St<'a> = State<'a, Arc<AppState>>;
 
+/// The Tor that comes with the app: `<resources>/tor` when packaged, else next to the program (also when only the
+/// inner folder was unpacked, `tor/tor.exe`), else the vendored bundle of a development build.
+fn find_tor(resources: PathBuf, exe_dir: Option<PathBuf>) -> TorBundle {
+    let packaged = TorBundle { dir: resources.join("tor") };
+    let mut all = vec![packaged.clone()];
+    if let Some(d) = exe_dir {
+        all.push(TorBundle { dir: d.join("tor") });
+        all.push(TorBundle { dir: d });
+    }
+    all.push(TorBundle { dir: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/tor-16.0.1")) });
+    all.into_iter().find(|b| b.present()).unwrap_or(packaged)
+}
+
 impl AppState {
     fn net(&self) -> String {
         self.settings.lock().unwrap().network.clone()
@@ -425,7 +438,9 @@ impl AppState {
             network: s.network(),
             nodes: self.nodes_for(m),
             listen_port: free_port(),
-            tor: if s.tor == "arti" {
+            // The bundled Tor always comes first. Arti is used only when the user picked it, or when the Tor files
+            // are missing (checked at every open, so the bundled Tor is back as soon as its files are).
+            tor: if s.tor == "arti" || !self.tor_bundle.present() {
                 TorMode::Integrated
             } else {
                 TorMode::Bundled(self.tor_bundle.clone())
@@ -702,7 +717,11 @@ async fn open_with(
             }
         };
         w.set_tor_off(st.settings.lock().unwrap().tor_off);
-        w.start_listener()?;
+        // The wallet itself is ready here: a Tor problem must not keep it closed (Slatepack works without Tor,
+        // and the Tor card shows the state and can start it again).
+        if let Err(e) = w.start_listener() {
+            log::error!("Tor listener did not start: {e}");
+        }
         *st.tor_ready_at.lock().unwrap() = None;
         {
             let mut s = st.settings.lock().unwrap();
@@ -1660,11 +1679,16 @@ struct TorDto {
     /// 1 = connecting to Tor, 2 = address spreading, 3 = online (test passed)
     stage: u8,
     reachable: bool,
+    /// The open wallet runs on the built-in Arti.
+    arti: bool,
+    /// The bundled Tor files are not next to the app.
+    files_missing: bool,
 }
 
 #[tauri::command]
 fn tor_status(state: St<'_>) -> TorDto {
     let w = state.open.read().unwrap().clone();
+    let arti = w.as_ref().is_some_and(|o| matches!(o.wallet.settings().tor, TorMode::Integrated));
     let st = w.and_then(|o| o.wallet.tor_status());
     let mut ready_at = state.tor_ready_at.lock().unwrap();
     let (s, pct, msg) = match st {
@@ -1699,6 +1723,8 @@ fn tor_status(state: St<'_>) -> TorDto {
         ready_for: ready_at.map(|t| t.elapsed().as_secs()).unwrap_or(0),
         engine: set.tor.clone(),
         bridges: set.bridges.clone(),
+        arti,
+        files_missing: set.tor != "arti" && !state.tor_bundle.present(),
     }
 }
 
@@ -1780,6 +1806,9 @@ async fn tor_apply(state: St<'_>, bridges: String, custom_bridges: String, engin
         return Ok(true); // needs reopen
     }
     if let Ok(w) = state.wallet() {
+        if matches!(w.settings().tor, TorMode::Integrated) {
+            return Ok(true); // Arti reads its settings when the wallet is opened
+        }
         *state.tor_ready_at.lock().unwrap() = None;
         blocking(move || w.restart_tor(lines)).await?;
     }
@@ -4125,6 +4154,7 @@ pub fn run() {
             {
                 #[allow(unused_mut)]
                 let mut w = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                    .enable_clipboard_access() // the Paste buttons work without a browser prompt
                     .title("OrkoWallet – Grin");
                 #[cfg(desktop)]
                 {
@@ -4147,10 +4177,10 @@ pub fn run() {
                     let _ = std::fs::remove_dir_all(p);
                 }
             }
-            // Packaged: <resources>/tor. Dev: the vendored bundle next to the sources.
-            let mut tor_dir = app.path().resource_dir()?.join("tor");
-            if !tor_dir.join("tor").exists() {
-                tor_dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/tor-16.0.1"));
+            let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
+            let tor_bundle = find_tor(app.path().resource_dir()?, exe_dir);
+            if !tor_bundle.present() {
+                log::warn!("the bundled Tor files are missing; wallets use the built-in Arti until they are back");
             }
             let mut log = grin_util::logger::LoggingConfig::default();
             log.log_file_path = root.join("orkowallet.log").to_string_lossy().into_owned();
@@ -4182,7 +4212,7 @@ pub fn run() {
             }
             let state = Arc::new(AppState {
                 root,
-                tor_bundle: TorBundle { dir: tor_dir },
+                tor_bundle,
                 settings: Mutex::new(settings),
                 open: RwLock::new(None),
                 tor_ready_at: Mutex::new(None),
@@ -4330,6 +4360,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(desktop)]
+    #[test]
+    fn bundled_tor_is_found_before_anything_else() {
+        let root = std::env::temp_dir().join(format!("orko-find-tor-{}", std::process::id()));
+        let (res, exe) = (root.join("res"), root.join("exe"));
+        let name = if cfg!(windows) { "tor.exe" } else { "tor" };
+        let put = |dir: PathBuf| {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), b"x").unwrap();
+        };
+        // Only the inner folder next to the program, then the full one, then the packaged one: the best wins.
+        put(exe.join("tor"));
+        assert_eq!(find_tor(res.clone(), Some(exe.clone())).dir, exe);
+        put(exe.join("tor").join("tor"));
+        assert_eq!(find_tor(res.clone(), Some(exe.clone())).dir, exe.join("tor"));
+        put(res.join("tor").join("tor"));
+        assert_eq!(find_tor(res.clone(), Some(exe.clone())).dir, res.join("tor"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     #[ignore = "needs the internet"]

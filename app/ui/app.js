@@ -38,7 +38,6 @@ function setMobileTab(tab) {
   document.querySelectorAll('#mnav [data-mtab]').forEach((b) => {
     if (b.dataset.mtab === tab) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   });
-  if (tab === 'node') requestAnimationFrame(() => fitAll());
 }
 
 // Desktop: the shell tells us when the window is minimised or hidden to the tray. Nothing is asked in the background
@@ -139,9 +138,9 @@ async function busy(btn, fn) {
 function err(el, msg) { $(el).textContent = msg ? String(msg) : ''; }
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2800) {
   const el = $('toast'); el.textContent = text; el.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms);
 }
 
 async function copy(text) {
@@ -545,6 +544,7 @@ function buildSeedGrid(n, keep) {
 function fillSeed(text, from) {
   const words = String(text).toLowerCase().split(/[^a-z]+/).filter(Boolean);
   if (!words.length) return;
+  if (SEED_LENS.includes(words.length)) from = 0; // a whole phrase always starts at word 1, whichever box has the cursor
   err('wf-error');
   if (from === 0 && words.length > 1 && !SEED_LENS.includes(words.length)) { // not a recovery phrase: leave the boxes alone
     return err('wf-error', t('Yapıştırdığın metinde {n} kelime var; kurtarma ifadesi 12, 15, 18, 21 ya da 24 kelime olur.', { n: words.length }));
@@ -557,6 +557,14 @@ function fillSeed(text, from) {
   }
   boxes[Math.min(from + words.length, boxes.length - 1)].focus();
 }
+// Ctrl+V outside the boxes: a whole phrase still lands in the boxes.
+document.addEventListener('paste', (e) => {
+  if (state.formMode !== 'seed' || $('wf-words-f').offsetParent === null || document.querySelector('dialog[open]')) return;
+  const field = e.target.closest?.('input, textarea, select');
+  if (field && field.id !== 'wf-name') return; // the name field has the cursor first: a phrase does not belong there
+  const text = e.clipboardData?.getData('text') || '';
+  if (SEED_LENS.includes(text.toLowerCase().split(/[^a-z]+/).filter(Boolean).length)) { e.preventDefault(); fillSeed(text, 0); }
+});
 async function readClipboardText() {
   try { if (window.OrkoAndroid && window.OrkoAndroid.readClipboard) return String(window.OrkoAndroid.readClipboard() || ''); } catch { /* fall through */ }
   return navigator.clipboard.readText();
@@ -1456,6 +1464,9 @@ async function pollScan() {
 const slatepackOnly = () => !!state.status?.settings?.tor_off;
 function torView(x) {
   if (slatepackOnly()) return { state: 'off', chip: t('Slatepack'), text: t('Slatepack modu'), note: t('Tor kapalı (yalnızca Slatepack modu). Ödemeler Slatepack metniyle gönderilir ve alınır: gönderen sana bir metin verir, sen yanıtı geri verirsin. Adresini yine paylaşabilirsin; Slatepack metinleri ona göre şifrelenir.'), progress: false };
+  if (x?.arti) return { state: 'publishing', chip: 'Arti', text: t('Tor açık (Arti)'), progress: false,
+    note: x.files_missing ? t('Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.')
+      : t('Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.') };
   if (!x || x.state === 'off') return { state: 'off', chip: t('Kapalı'), text: t('Tor kapalı'), note: t('Tor kapalı: Tor üzerinden ödeme alınamaz, Slatepack ile alabilirsin.'), progress: false };
   if (x.state === 'failed') return { state: 'failed', chip: t('Hata'), text: t('Tor hatası'), note: t('Tor bağlanamadı. Aşağıdan bir köprü (Snowflake) seçip "Uygula"ya bas.'), progress: false };
   const p = x.overall;
@@ -1465,8 +1476,13 @@ function torView(x) {
   return { state: 'publishing', chip: `${p}%`, text: t('Tor hazır · adres duyuruluyor {p}%', { p }),
     note: slow ? t('Adres uzun süredir ulaşılamıyor. Bilgisayarın saatini eşitle; olmazsa aşağıdan Snowflake köprüsünü seç ve “Uygula”ya bas.') : t('Adresin Tor ağına duyuruluyor. Ulaşılabilir olunca burada "Çevrimiçi" yazar; o zamana kadar gelen ödeme denemeleri başarısız olabilir.'), progress: true, p, stage: 2 };
 }
+let artiTold = null; // the wallet whose user was told that Arti stands in for the missing Tor files
 async function pollTor() {
   try { state.tor = await invoke('tor_status'); } catch { return; }
+  if (state.tor.arti && state.tor.files_missing && !slatepackOnly()) {
+    const id = state.open?.id || '';
+    if (artiTold !== id) { artiTold = id; toast(torView(state.tor).note, 12000); }
+  } else if (!state.tor.arti) artiTold = null;
   const v = torView(state.tor);
   syncTorMode();
   const title = slatepackOnly() ? t('Slatepack adresin') : t('Tor adresin');
@@ -1661,6 +1677,9 @@ function syncEta(phase, v) {
   const h = Math.floor(secs / 3600), mins = Math.max(1, Math.round((secs % 3600) / 60));
   return h ? t('bu adım için yaklaşık {h} sa {m} dk kaldı', { h, m: mins }) : t('bu adım için yaklaşık {m} dk kaldı', { m: mins });
 }
+let nodeRunning = false, fsActive = false;
+/** The Start button is offered only while neither the node nor a fast sync is running. */
+function syncStartBtn() { $('nb-start').hidden = nodeRunning || fsActive; }
 let stopAt = 0; // when Stop was pressed: the panel shows how long the clean shutdown takes
 async function pollNode() {
   let n;
@@ -1677,7 +1696,7 @@ async function pollNode() {
   setText($('nb-url'), n.url || '');
   const running = ['starting', 'running', 'stopping'].includes(n.integrated_state);
   if (n.integrated_state !== 'stopping' && stopAt) { if (n.integrated_state === 'stopped') toast(t('Node durduruldu')); stopAt = 0; }
-  $('nb-start').hidden = running; $('nb-stop').hidden = !running;
+  nodeRunning = running; syncStartBtn(); $('nb-stop').hidden = !running;
   $('nb-stop').disabled = n.integrated_state === 'stopping';
   const sy = $('nb-sync');
   let text, dot;
@@ -1743,7 +1762,6 @@ async function pollNode() {
     },
     () => {});
   placeholder(bl, (v.blocks || []).length ? '' : t('Henüz blok bilgisi yok'));
-  fitList(pl); fitList(bl);
   if (!integrated) updatePool();
   // Polls fast only while a built-in node is syncing; slowly for a remote node or a hidden window.
   clearTimeout(nodeTimer);
@@ -1752,22 +1770,6 @@ async function pollNode() {
 
 let nodeTimer;
 let poolAt = 0;
-/** Hide list rows that do not fit the card: the left panel never scrolls. */
-function fitList(ul, force) {
-  const items = [...ul.children];
-  const max = ul.clientHeight;
-  // Same rows in the same space: the result is the same, so skip the measuring.
-  const sig = `${max}|${items.map((li) => li.dataset.k || '').join()}`;
-  if (!force && max && ul.fitSig === sig) return;
-  ul.fitSig = max ? sig : '';
-  items.forEach((li) => { li.hidden = false; });
-  if (!max) return;
-  items.forEach((li) => { if (li.offsetTop + li.offsetHeight > max + 1) li.hidden = true; });
-}
-/** Re-fit the left panel lists when the window size changes (rows that do not fit are hidden). */
-function fitAll() { ['nb-peers', 'nb-blocks', 'nb-pool'].forEach((id) => fitList($(id), true)); }
-window.addEventListener('resize', fitAll);
-
 async function updatePool() {
   if (Date.now() - poolAt < 8000) return;
   poolAt = Date.now();
@@ -1783,7 +1785,6 @@ async function updatePool() {
         if (li.firstChild.className !== dotCls) li.firstChild.className = dotCls;
         tweenNum(li.lastChild, nd.ok ? nd.latency_ms : NaN, ms);
       });
-    fitList(ul);
   } catch { /* shown next time */ }
 }
 /** Frameless window: drag by the top bar, double click to maximize, our own min / max / close. */
@@ -1870,7 +1871,7 @@ $('ns-form').addEventListener('submit', async (e) => {
   const fast = document.querySelector('input[name="nsmode"]:checked')?.value === 'fast';
   await busy($('ns-go'), async () => {
     try {
-      if (fast) { await invoke('fastsync_start'); fsRefresh(); toast(t('Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.')); }
+      if (fast) { await invoke('fastsync_start'); fsRefresh(); toast(t('Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.')); }
       else { await invoke('node_start'); toast(t('Gömülü node başlatılıyor')); }
       $('dlg-nodestart').close(); pollNode();
     } catch (x) { err('ns-error', E(x)); }
@@ -1885,6 +1886,7 @@ $('nb-stop').addEventListener('click', async (e) => {
 // ------------------------------------------------------------------ fast sync (opt-in snapshot for the built-in node)
 let fsTimer = 0;
 async function fsRefresh() {
+  if (winOff && fsTimer) return; // hidden window: the timer goes on, nothing is asked
   let v;
   try { v = await invoke('fastsync_view'); } catch { return; }
   const gb = (n) => (n / 1e9).toFixed(1);
@@ -1900,6 +1902,15 @@ async function fsRefresh() {
   else if (v.phase === 'paused') msg = t('Durduruldu. Tekrar başlatırsan kaldığı yerden devam eder.');
   $('fs-state').textContent = msg;
   $('fs-error').textContent = v.phase === 'failed' ? t('Olmadı: {e}. Normal eşitleme etkilenmedi.', { e: v.error }) : '';
+  // The same progress in the node panel, where the sync was started.
+  const failed = v.phase === 'failed';
+  fsActive = v.active; syncStartBtn();
+  $('nb-fs').hidden = !(v.active || failed || v.phase === 'paused');
+  setText($('nb-fs-title'), v.active && v.total ? `${t('Hızlı eşitleme')} · ${pct}%` : t('Hızlı eşitleme'));
+  $('nb-fs-bar').hidden = !(v.active && v.total);
+  $('nb-fs-fill').style.width = `${pct}%`;
+  setText($('nb-fs-state'), failed ? $('fs-error').textContent : msg);
+  $('nb-fs-cancel').hidden = !v.active;
   $('fs-go').disabled = v.active;
   $('fs-cancel').hidden = !v.active;
   if (v.active && !fsTimer) fsTimer = setInterval(fsRefresh, 1500);
@@ -1907,7 +1918,25 @@ async function fsRefresh() {
 }
 // One way in: Settings opens the same "run your own node" dialog as the node panel's Start button.
 $('fs-go').addEventListener('click', (e) => openNodeStart(e.currentTarget));
-$('fs-cancel').addEventListener('click', async () => { try { await invoke('fastsync_cancel'); } catch { /* ignore */ } });
+['fs-cancel', 'nb-fs-cancel'].forEach((id) => $(id).addEventListener('click', async () => { try { await invoke('fastsync_cancel'); } catch { /* ignore */ } }));
+
+// Node panel: a click on a section title folds or opens it; the choice is remembered.
+(() => {
+  const KEY = 'orko.nb.folded';
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem(KEY)) || []; } catch { /* first run */ }
+  document.querySelectorAll('.nb-tog').forEach((b) => {
+    const id = b.dataset.sec, card = b.closest('.nb-card');
+    const show = () => { const f = folded.includes(id); card.classList.toggle('folded', f); b.setAttribute('aria-expanded', String(!f)); };
+    b.addEventListener('click', () => {
+      folded = folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id];
+      try { localStorage.setItem(KEY, JSON.stringify(folded)); } catch { /* not saved */ }
+      show();
+    });
+    show();
+  });
+  fsRefresh(); // a fast sync may already be running when the page loads
+})();
 
 // ------------------------------------------------------------------ node pool dialog
 function renderNodeList(list) {

@@ -4,10 +4,15 @@
 
 - **Much lighter while it is open.** The interface used to check its scroll button on every frame; it now rests when nothing changes. In our measurement of the idle page, main-thread work went from about 24 ms to under 1 ms per second
 - **Fewer requests to public nodes.** The node panel asks only for what is new: two small requests while the tip is the same (it was 14 every 15 seconds), and just the new headers after a block. With the window minimised or in the tray it asks less often still, and is fresh again as soon as you open it
-- **Lighter built-in node.** Node statistics, which walk the chain folder, are taken half as often; the node panel measures its lists only when they change, and its animations rest while another window is in front
+- **Lighter built-in node.** Node statistics, which walk the chain folder, are taken half as often, and the node panel's animations rest while another window is in front
 - **Steadier CoinGecko and CoinMarketCap prices.** The wallet asks one request at a time and keeps to the services' request limits. If a source is busy, its last price (up to an hour old) stays on screen and the source is asked again after a minute
 - **Top bar on small screens.** Settings and the window buttons always stay fully visible; on narrow screens the price takes the shorter form
+- **A tidier Settings icon.** The ring sits exactly in the middle of the gear
 - **Android: room for the system bars.** The top bar, bottom tabs, windows and lock screen keep clear of the status bar, the navigation buttons and the camera cutout, in portrait and landscape
+- **Fast sync in the node panel.** The progress in percent, the downloaded size and a Stop button now show in the left panel, right where the sync was started
+- **A node panel for every window size.** Click a section title (Header, Block, Data, Peers, Blocks) to fold or open it; the wallet remembers your choice. The panel scrolls when the window is small, and the Peers and Blocks lists always keep room for their rows
+- **Paste the whole recovery phrase anywhere.** A full phrase lands in order from word 1, whichever box has the cursor, and also when no box is selected
+- **The bundled Tor first, Arti as a backup.** The wallet looks for its own Tor in more places. Only when the files are really missing does the built-in Arti step in, so the wallet still opens; a notice and the Tor card say so and explain how to return to the bundled Tor
 
 ## 0.3.3 – 2026-12-10 · Easier everyday use
 

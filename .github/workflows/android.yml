@@ -1,0 +1,54 @@
+name: Build the Android app
+
+# Builds the arm64 APK without a signature; it is kept under the run's artifacts. The project key never leaves
+# the maintainer's machine: the APK is signed there and then added to the GitHub release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 26.3.11579264
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: 17
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Tor for Android (SHA-256 verified)
+        run: python3 scripts/fetch-tor-android.py
+
+      - name: Build the APK
+        working-directory: app
+        run: |
+          chmod +x src-tauri/gen/android/gradlew
+          npm ci
+          npx tauri android build --target aarch64 --apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          path: app/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          if-no-files-found: error

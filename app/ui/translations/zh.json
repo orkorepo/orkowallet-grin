@@ -674,7 +674,6 @@
  "Başlat": "启动",
  "Ana ağda birkaç GB yer gerekir. Başka bir klasör seçersen eski klasördeki veri olduğu gibi kalır; istersen sen silebilirsin.": "主网需要几 GB 空间。如果选择其他文件夹，旧文件夹中的数据保持不变；你可以自行删除。",
  "Boş alan: {gb} GB": "可用空间：{gb} GB",
- "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.": "快速同步已开始；可在 设置 › 节点 中查看进度。",
  "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)": "节点正在停止… {n} 秒（为保证链数据完好，它会先完成当前步骤；在较慢的电脑上可能需要几分钟）",
  "Hazırlanıyor… (çalışan node önce kapatılır)": "准备中…（正在运行的节点会先被停止）",
  "Kelimeleri kopyala": "复制助记词",
@@ -847,5 +846,9 @@
  "Node kurulumunu aç": "打开节点设置",
  "Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir.": "Grin 价格。可在 设置 › 常规 中更改来源和单位。",
  "ör. Ortak kasa": "例如：共同资金",
- "Zincir yüksekliği": "链高度"
+ "Zincir yüksekliği": "链高度",
+ "Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.": "快速同步已开始；可在节点面板中查看进度。",
+ "Tor açık (Arti)": "Tor 已开启（Arti）",
+ "Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.": "内置的 Arti 正在运行。向网络公布你的地址可能需要几分钟。",
+ "Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.": "未找到应用自带的 Tor 文件，因此暂时使用内置的 Arti 作为备用。请重新解压整个 zip 文件或重新安装应用；下次启动时将恢复使用自带的 Tor。"
 }

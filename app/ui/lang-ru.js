@@ -676,7 +676,6 @@ const LANG_RU = {
   "Başlat": "Запустить",
   "Ana ağda birkaç GB yer gerekir. Başka bir klasör seçersen eski klasördeki veri olduğu gibi kalır; istersen sen silebilirsin.": "Для основной сети нужно несколько ГБ. Если выбрать другую папку, данные в старой останутся как есть; их можно удалить самостоятельно.",
   "Boş alan: {gb} GB": "Свободно: {gb} ГБ",
-  "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.": "Быстрая синхронизация запущена; ход виден в Настройки › Узел.",
   "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)": "Узел останавливается… {n} с (завершает текущий шаг, чтобы данные цепочки не повредились; на медленном компьютере это может занять несколько минут)",
   "Hazırlanıyor… (çalışan node önce kapatılır)": "Подготовка… (работающий узел сначала останавливается)",
   "Kelimeleri kopyala": "Скопировать слова",
@@ -850,4 +849,8 @@ const LANG_RU = {
   "Grin fiyatı. Kaynağı ve birimi Ayarlar › Genel bölümünden değişir.": "Цена Grin. Источник и единицу можно изменить в Настройки › Общие.",
   "ör. Ortak kasa": "напр. Общая касса",
   "Zincir yüksekliği": "Высота цепочки",
+  "Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.": "Быстрая синхронизация началась; за ходом можно следить в панели Node.",
+  "Tor açık (Arti)": "Tor включён (Arti)",
+  "Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.": "Встроенный Arti работает. Объявление вашего адреса в сети может занять несколько минут.",
+  "Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.": "Файлы Tor из комплекта приложения не найдены, поэтому пока как запасной вариант работает встроенный Arti. Распакуйте весь zip-архив заново или переустановите приложение; при следующем запуске снова будет использоваться Tor из комплекта.",
 };

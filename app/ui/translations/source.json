@@ -2704,8 +2704,20 @@
   "en": "Free space: {gb} GB"
  },
  {
-  "tr": "Hızlı eşitleme başladı; ilerlemeyi Ayarlar › Node bölümünde görürsün.",
-  "en": "Fast sync started; you can follow it in Settings › Node."
+  "tr": "Hızlı eşitleme başladı; ilerlemeyi Node panelinde görebilirsin.",
+  "en": "Fast sync started; you can follow it in the Node panel."
+ },
+ {
+  "tr": "Tor açık (Arti)",
+  "en": "Tor is on (Arti)"
+ },
+ {
+  "tr": "Uygulamayla gelen Tor dosyaları bulunamadı; bu yüzden şimdilik yedek olarak gömülü Arti kullanılıyor. Zip dosyasının tamamını yeniden çıkar ya da uygulamayı yeniden kur; sonraki açılışta yine gelen Tor kullanılır.",
+  "en": "The Tor files that come with the app were not found, so the built-in Arti is used as a backup for now. Extract the whole zip again or reinstall the app; the bundled Tor is used again at the next start."
+ },
+ {
+  "tr": "Gömülü Arti çalışıyor. Adresinin ağa duyurulması birkaç dakika sürebilir.",
+  "en": "The built-in Arti is running. It can take a few minutes until your address is announced to the network."
  },
  {
   "tr": "Node kapanıyor… {n} sn (zincir verisi bozulmasın diye o anki adımı bitiriyor; yavaş bilgisayarda birkaç dakika sürebilir)",
