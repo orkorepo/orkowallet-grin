@@ -286,10 +286,16 @@ impl IntegratedNode {
                 }
             };
             shared.write().unwrap().state = "running".into();
+            // The statistics walk the chain folder and recompute the difficulty window, so take them every
+            // other second (the panel asks every 3 s); the stop request is still seen within a second.
+            let mut tick = 0u32;
             while !stop.load(Ordering::SeqCst) {
-                if let Ok(st) = server.get_server_stats() {
-                    shared.write().unwrap().stats = Some(st);
+                if tick % 2 == 0 {
+                    if let Ok(st) = server.get_server_stats() {
+                        shared.write().unwrap().stats = Some(st);
+                    }
                 }
+                tick = tick.wrapping_add(1);
                 std::thread::sleep(Duration::from_millis(1000));
             }
             shared.write().unwrap().state = "stopping".into();

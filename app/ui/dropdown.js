@@ -68,7 +68,8 @@
     };
     const place = () => {
       const r = btn.getBoundingClientRect();
-      const below = innerHeight - r.bottom - 8, above = r.top - 8;
+      const sys = window.orkoInsets?.now || { top: 0, bottom: 0 }; // system bars (Android)
+      const below = innerHeight - sys.bottom - r.bottom - 8, above = r.top - sys.top - 8;
       const max = Math.min(400, Math.max(below, above));
       const up = below < Math.min(180, list.scrollHeight) && above > below;
       Object.assign(list.style, {

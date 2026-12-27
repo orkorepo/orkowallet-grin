@@ -100,16 +100,29 @@ fn point(hash: &str, height: u64, difficulty: u64, time: i64) -> ChainPoint {
     ChainPoint { hash: hash.to_string(), height, difficulty, time }
 }
 
-/// Snapshot of a remote node: tip, version and the last `blocks` headers.
-pub fn remote_view(url: &str, blocks: u64) -> Result<(NodeView, String)> {
+/// Snapshot of a remote node: tip, version and the last `blocks` headers. With the previous snapshot of the
+/// same node only what is new is asked: nothing but the pool size while the tip is the same, and just the
+/// new headers after a new block (a reorganised chain is noticed by its hash and read again in full).
+pub fn remote_view(url: &str, blocks: u64, prev: Option<(&NodeView, &str)>) -> Result<(NodeView, String)> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).build();
     let tip = call(&agent, url, "get_tip", json!([]))?;
-    let version = call(&agent, url, "get_version", json!([]))
-        .ok()
-        .and_then(|v| v["node_version"].as_str().map(String::from))
-        .unwrap_or_default();
     let height = tip["height"].as_u64().unwrap_or(0);
     let hash = tip["last_block_pushed"].as_str().unwrap_or_default().to_string();
+    let pool_size = || call(&agent, url, "get_pool_size", json!([])).ok().and_then(|p| p.as_u64()).unwrap_or(0) as usize;
+    let prev = prev.filter(|(p, _)| !p.block.hash.is_empty() && p.blocks.len() as u64 >= blocks);
+    if let Some((p, version)) = prev.filter(|(p, _)| p.block.hash == hash) {
+        let mut v = p.clone();
+        v.tx_pool_size = pool_size();
+        return Ok((v, version.to_string()));
+    }
+    let prev = prev.filter(|(p, _)| height > p.block.height && height - p.block.height < blocks);
+    let version = match prev {
+        Some((_, version)) => version.to_string(),
+        None => call(&agent, url, "get_version", json!([]))
+            .ok()
+            .and_then(|v| v["node_version"].as_str().map(String::from))
+            .unwrap_or_default(),
+    };
     let total_diff = tip["total_difficulty"].as_u64().unwrap_or(0);
     let mut v = NodeView {
         state: "remote".into(),
@@ -118,12 +131,10 @@ pub fn remote_view(url: &str, blocks: u64) -> Result<(NodeView, String)> {
         sync_percent: Some(100),
         ..Default::default()
     };
-    v.tx_pool_size = call(&agent, url, "get_pool_size", json!([]))
-        .ok()
-        .and_then(|p| p.as_u64())
-        .unwrap_or(0) as usize;
+    v.tx_pool_size = pool_size();
 
-    let heights: Vec<u64> = (height.saturating_sub(blocks)..=height).rev().collect();
+    let lowest = prev.map(|(p, _)| p.block.height).unwrap_or(height.saturating_sub(blocks));
+    let heights: Vec<u64> = (lowest..=height).rev().collect();
     let headers: Vec<Option<Value>> = std::thread::scope(|s| {
         let hs: Vec<_> = heights
             .iter()
@@ -134,14 +145,14 @@ pub fn remote_view(url: &str, blocks: u64) -> Result<(NodeView, String)> {
             .collect();
         hs.into_iter().map(|h| h.join().unwrap_or(None)).collect()
     });
-    let mut prev: Option<(u64, u64)> = None; // (time, total_difficulty) of the block above
+    let mut above: Option<(u64, u64)> = None; // (time, total_difficulty) of the block above
     let mut out = Vec::new();
     let mut tip_time = 0i64;
     for (h, hd) in heights.iter().zip(headers) {
         let Some(hd) = hd else { break };
         let time = parse_time(hd["timestamp"].as_str().unwrap_or_default());
         let td = hd["total_difficulty"].as_u64().unwrap_or(0);
-        if let Some((pt, ptd)) = prev {
+        if let Some((pt, ptd)) = above {
             if let Some(last) = out.last_mut() {
                 let b: &mut BlockView = last;
                 b.duration = pt.saturating_sub(time);
@@ -157,9 +168,17 @@ pub fn remote_view(url: &str, blocks: u64) -> Result<(NodeView, String)> {
             time,
             ..Default::default()
         });
-        prev = Some((time, td));
+        above = Some((time, td));
     }
-    out.pop(); // the oldest one has no duration/difficulty
+    let oldest = out.pop(); // it has no duration/difficulty
+    if let Some((p, _)) = prev {
+        let joins = out.len() as u64 == height - lowest && oldest.is_some_and(|b| b.hash == p.block.hash);
+        if !joins {
+            return remote_view(url, blocks, None);
+        }
+        out.extend(p.blocks.iter().cloned());
+        out.truncate(blocks as usize);
+    }
     let durations: Vec<u64> = out.iter().map(|b| b.duration).collect();
     if !durations.is_empty() {
         v.average_block_time = durations.iter().sum::<u64>() / durations.len() as u64;
@@ -170,4 +189,81 @@ pub fn remote_view(url: &str, blocks: u64) -> Result<(NodeView, String)> {
     v.header = point(&hash, height, total_diff, tip_time);
     v.block = v.header.clone();
     Ok((v, version))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// A tiny node: `chain[h]` is the hash of block h. Returns its address and the methods it was asked.
+    fn mock(chain: Arc<Mutex<Vec<String>>>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let (chain, log) = (chain.clone(), log.clone());
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c);
+                    let mut len = 0;
+                    let mut line = String::new();
+                    while r.read_line(&mut line).unwrap_or(0) > 2 {
+                        if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            len = v.trim().parse().unwrap();
+                        }
+                        line.clear();
+                    }
+                    let mut body = vec![0; len];
+                    r.read_exact(&mut body).unwrap();
+                    let q: Value = serde_json::from_slice(&body).unwrap();
+                    let m = q["method"].as_str().unwrap().to_string();
+                    let ch = chain.lock().unwrap().clone();
+                    let tip = ch.len() - 1;
+                    let ok = match m.as_str() {
+                        "get_tip" => json!({"height": tip, "last_block_pushed": ch[tip], "total_difficulty": tip * 10}),
+                        "get_version" => json!({"node_version": "5.5.2"}),
+                        "get_pool_size" => json!(3),
+                        _ => {
+                            let h = q["params"][0].as_u64().unwrap() as usize;
+                            let time = chrono::DateTime::from_timestamp(1_700_000_000 + h as i64 * 60, 0).unwrap().to_rfc3339();
+                            json!({"hash": ch[h], "timestamp": time, "total_difficulty": h * 10})
+                        }
+                    };
+                    log.lock().unwrap().push(m);
+                    let out = json!({"result": {"Ok": ok}}).to_string();
+                    let _ = write!(r.get_mut(), "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+                });
+            }
+        });
+        (url, asked)
+    }
+
+    #[test]
+    fn only_new_headers_are_asked() {
+        let chain = Arc::new(Mutex::new((0..50).map(|h| format!("a{h}")).collect::<Vec<_>>()));
+        let (url, asked) = mock(chain.clone());
+        let same = |a: &NodeView, b: &NodeView| assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
+        let count = || std::mem::take(&mut *asked.lock().unwrap()).len();
+
+        let (v1, ver) = remote_view(&url, 10, None).unwrap();
+        assert_eq!((v1.blocks.len(), count()), (10, 14));
+        let (v2, _) = remote_view(&url, 10, Some((&v1, &ver))).unwrap();
+        assert_eq!(count(), 2, "same tip: tip and pool size only");
+        same(&v1, &v2);
+
+        chain.lock().unwrap().extend(["a50".to_string(), "a51".to_string()]);
+        let (v3, ver3) = remote_view(&url, 10, Some((&v2, &ver))).unwrap();
+        assert_eq!((count(), ver3.as_str()), (5, "5.5.2"), "two new blocks and the one they join");
+        same(&v3, &remote_view(&url, 10, None).unwrap().0);
+
+        // The last block was replaced and one more came: everything is read again.
+        *chain.lock().unwrap().last_mut().unwrap() = "b51".into();
+        chain.lock().unwrap().push("b52".into());
+        let (v4, _) = remote_view(&url, 10, Some((&v3, &ver))).unwrap();
+        same(&v4, &remote_view(&url, 10, None).unwrap().0);
+        assert_eq!(v4.blocks[1].hash, "b51");
+    }
 }

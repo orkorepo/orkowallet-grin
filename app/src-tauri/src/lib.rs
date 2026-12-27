@@ -2871,10 +2871,55 @@ struct PriceDto {
     stale: bool,
 }
 
-static PRICE_CACHE: Mutex<Option<(Instant, String, HashMap<String, (f64, bool)>, i64)>> = Mutex::new(None);
+type Prices = HashMap<String, (f64, bool)>;
+
+/// The last good reading of every source. The public price services allow only a few requests a minute, so:
+/// one request at a time (the lock is held while asking), a reading is used for five minutes, a refused
+/// source is asked again after a minute, and its last reading stays in use for up to an hour meanwhile.
+#[derive(Default)]
+struct PriceBook {
+    good: HashMap<&'static str, (Instant, i64, Prices)>,
+    failed: HashMap<&'static str, Instant>,
+}
+
+static PRICE_BOOK: std::sync::LazyLock<Mutex<PriceBook>> = std::sync::LazyLock::new(Default::default);
+
+impl PriceBook {
+    fn reading(&mut self, src: &'static str, fetch: &dyn Fn(&str) -> anyhow::Result<Prices>) -> Option<(i64, Prices)> {
+        let within = |t: &Instant, secs: u64| t.elapsed() < Duration::from_secs(secs);
+        let fresh = self.good.get(src).is_some_and(|g| within(&g.0, 300));
+        if !fresh && !self.failed.get(src).is_some_and(|t| within(t, 60)) {
+            match fetch(src) {
+                Ok(m) if !m.is_empty() => {
+                    self.failed.remove(src);
+                    self.good.insert(src, (Instant::now(), now_secs() as i64, m));
+                }
+                r => {
+                    let why = r.err().map(|e| e.to_string()).unwrap_or_else(|| "no price in the answer".into());
+                    orko_grin_core::tor::glog(log::Level::Warn, &format!("price: {src}: {why}"));
+                    self.failed.insert(src, Instant::now());
+                }
+            }
+        }
+        self.good.get(src).filter(|g| within(&g.0, 3600)).map(|g| (g.1, g.2.clone()))
+    }
+
+    /// The chosen source, or Orkoswap when it has nothing to show: (source used, time, prices).
+    fn price(&mut self, src: &'static str, fetch: &dyn Fn(&str) -> anyhow::Result<Prices>) -> Option<(&'static str, i64, Prices)> {
+        [src, "orkoswap"].into_iter().find_map(|s| self.reading(s, fetch).map(|(at, m)| (s, at, m)))
+    }
+}
+
+fn fetch_prices(src: &str) -> anyhow::Result<Prices> {
+    match src {
+        "coingecko" => fetch_coingecko(),
+        "cmc" => fetch_cmc(),
+        _ => fetch_ticker(),
+    }
+}
 
 /// CoinGecko's market price of grin in BTC and USD (USD stands in for USDT).
-fn fetch_coingecko() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+fn fetch_coingecko() -> anyhow::Result<Prices> {
     let v: serde_json::Value = ureq::get("https://api.coingecko.com/api/v3/simple/price?ids=grin&vs_currencies=btc,usd")
         .set("User-Agent", "OrkoWallet")
         .timeout(Duration::from_secs(15))
@@ -2892,7 +2937,7 @@ fn fetch_coingecko() -> anyhow::Result<HashMap<String, (f64, bool)>> {
 
 /// CoinMarketCap's public quote of grin (CMC id 3709) in BTC (id 1) and USD (id 2781). The page API
 /// has no fixed contract, so the reader looks for the price under the names it has used.
-fn fetch_cmc() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+fn fetch_cmc() -> anyhow::Result<Prices> {
     let v: serde_json::Value = ureq::get("https://api.coinmarketcap.com/data-api/v3/cryptocurrency/quote/latest?id=3709&convertId=1,2781")
         .set("User-Agent", "OrkoWallet")
         .timeout(Duration::from_secs(15))
@@ -2901,7 +2946,7 @@ fn fetch_cmc() -> anyhow::Result<HashMap<String, (f64, bool)>> {
     Ok(cmc_prices(&v))
 }
 
-fn cmc_prices(v: &serde_json::Value) -> HashMap<String, (f64, bool)> {
+fn cmc_prices(v: &serde_json::Value) -> Prices {
     let coin = v.pointer("/data/0").or_else(|| v.get("data")).unwrap_or(v);
     let quotes = coin.get("quotes").or_else(|| coin.get("quote")).cloned().unwrap_or_default();
     let list: Vec<(String, serde_json::Value)> = match quotes {
@@ -2926,7 +2971,7 @@ fn cmc_prices(v: &serde_json::Value) -> HashMap<String, (f64, bool)> {
     out
 }
 
-fn fetch_ticker() -> anyhow::Result<HashMap<String, (f64, bool)>> {
+fn fetch_ticker() -> anyhow::Result<Prices> {
     let v: serde_json::Value = ureq::get("https://orkoswap.io/api/v1/ticker")
         .set("User-Agent", "OrkoWallet")
         .timeout(Duration::from_secs(15))
@@ -2954,28 +2999,11 @@ async fn grin_price(state: St<'_>) -> Result<Option<PriceDto>, String> {
     if !["btc", "usdt"].contains(&cur.as_str()) || net != Network::Mainnet {
         return Ok(None);
     }
-    let fresh = PRICE_CACHE.lock().unwrap().as_ref().filter(|c| c.0.elapsed() < Duration::from_secs(300) && c.1 == src).cloned();
-    let (map, at) = match fresh {
-        Some((_, _, m, at)) => (m, at),
-        None => {
-            // CoinGecko is not reachable everywhere: then the Orkoswap price is used (and named as such).
-            let got = match src {
-                "coingecko" => blocking(fetch_coingecko).await.ok(),
-                "cmc" => blocking(fetch_cmc).await.ok(),
-                _ => None,
-            };
-            let (m, used) = match got {
-                Some(m) if !m.is_empty() => (m, src),
-                _ => (blocking(fetch_ticker).await?, "orkoswap"),
-            };
-            let mut m = m;
-            m.insert("_source".into(), (match used { "coingecko" => 1.0, "cmc" => 2.0, _ => 0.0 }, false));
-            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            *PRICE_CACHE.lock().unwrap() = Some((Instant::now(), src.to_string(), m.clone(), at));
-            (m, at)
-        }
-    };
-    let used = match map.get("_source").map(|x| x.0 as u8) { Some(1) => "coingecko", Some(2) => "cmc", _ => "orkoswap" };
+    let (used, at, map) = blocking(move || {
+        let mut book = PRICE_BOOK.lock().unwrap_or_else(|e| e.into_inner());
+        book.price(src, &fetch_prices).ok_or_else(|| anyhow::anyhow!("no price source answered"))
+    })
+    .await?;
     Ok(map.get(&cur).map(|&(price, stale)| PriceDto { currency: cur, source: used.to_string(), fallback: used != src, price, at, stale }))
 }
 
@@ -3495,10 +3523,26 @@ fn node_use(state: St<'_>, url: Option<String>) -> Result<Vec<NodeEntry>, String
     Ok(node_entries(&state))
 }
 
+/// False while the window is minimised or hidden in the tray (see `win-visible`).
+static WINDOW_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sleep `shown` seconds, or `hidden` seconds while nobody sees the window. Opening it again ends the long
+/// pause within two seconds, so the panel is fresh right away.
+fn pause_for_window(shown: u64, hidden: u64) {
+    let t0 = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let limit = if WINDOW_SHOWN.load(std::sync::atomic::Ordering::Relaxed) { shown } else { hidden };
+        if t0.elapsed() >= Duration::from_secs(limit) {
+            return;
+        }
+    }
+}
+
 fn probe_poller(state: Arc<AppState>) {
     std::thread::spawn(move || loop {
         refresh_probes(&state);
-        std::thread::sleep(Duration::from_secs(45));
+        pause_for_window(45, 300);
     });
 }
 
@@ -3506,7 +3550,9 @@ fn remote_poller(state: Arc<AppState>) {
     std::thread::spawn(move || loop {
         if state.node.view().state == "stopped" {
             let url = panel_url(&state);
-            let res = orko_grin_core::remote::remote_view(&url, 10);
+            let last = state.remote.lock().unwrap().clone();
+            let prev = last.view.as_ref().filter(|_| last.url == url).map(|v| (v, last.version.as_str()));
+            let res = orko_grin_core::remote::remote_view(&url, 10, prev);
             let mut c = state.remote.lock().unwrap();
             c.url = url;
             c.at = Some(Instant::now());
@@ -3519,7 +3565,7 @@ fn remote_poller(state: Arc<AppState>) {
                 Err(e) => c.error = e.to_string(),
             }
         }
-        std::thread::sleep(Duration::from_secs(15));
+        pause_for_window(15, 120);
     });
 }
 
@@ -3659,6 +3705,7 @@ fn emit_visibility(app: &tauri::AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     let vis = w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false);
     if WIN_VISIBLE.swap(vis, std::sync::atomic::Ordering::Relaxed) != vis {
+        WINDOW_SHOWN.store(vis, std::sync::atomic::Ordering::Relaxed);
         let _ = app.emit("win-visible", vis);
     }
 }
@@ -3941,6 +3988,10 @@ fn notifier(app: tauri::AppHandle, state: Arc<AppState>) {
                 let _ = ow.wallet.balance(min_conf);
             }
 
+            // The wallet's own records, read once per round (and again only after a refresh from the node).
+            let read_list = || ow.wallet.transactions(false).ok().map(|v| v.into_iter().map(tx_dto).collect::<Vec<TxDto>>());
+            let mut list = read_list();
+
             // Follow the chain closely, whatever the window does: one small request for the tip. A new block, or a
             // payment still waiting for its first confirmation, means "ask the node now": confirmations, and money
             // another copy of this wallet spent, then show within seconds instead of at the next slow refresh.
@@ -3959,15 +4010,10 @@ fn notifier(app: tauri::AppHandle, state: Arc<AppState>) {
                 // Waiting = posted or received, not yet in a block, and recent. A transaction that was never finished
                 // (an unanswered Slatepack, an abandoned payment) must not keep the fast pace for ever.
                 let recent = now_secs() as i64 - 3 * 3600;
-                let waiting = ow
-                    .wallet
-                    .transactions(false)
-                    .map(|v| {
-                        v.into_iter()
-                            .map(tx_dto)
-                            .any(|t| !t.confirmed && !t.cancelled && (t.incoming || t.finalized) && t.time > recent)
-                    })
-                    .unwrap_or(false);
+                let waiting = list
+                    .iter()
+                    .flatten()
+                    .any(|t| !t.confirmed && !t.cancelled && (t.incoming || t.finalized) && t.time > recent);
                 waiting_now = waiting;
                 let tip = ow.wallet.node_tip();
                 let new_block = matches!(tip, Some(h) if h != last_tip);
@@ -3981,12 +4027,12 @@ fn notifier(app: tauri::AppHandle, state: Arc<AppState>) {
                     // that came back, without waiting for the page to ask.
                     let _ = elsewhere_entries(&state, &ow);
                     let _ = app.emit("wallet-changed", ());
+                    list = read_list();
                 }
             }
 
             // Payments.
-            let Ok(list) = ow.wallet.transactions(false) else { continue };
-            let list: Vec<TxDto> = list.into_iter().map(tx_dto).collect();
+            let Some(list) = list else { continue };
             let now: HashMap<u32, bool> = list.iter().map(|t| (t.id, t.confirmed)).collect();
             if let Some(prev) = &seen {
                 if want_pay && !scanning {
@@ -4301,6 +4347,37 @@ mod tests {
             assert!(m.get("usdt").map(|p| p.0 > 0.0).unwrap_or(false), "{name} has no usdt price");
             assert!(m.get("btc").map(|p| p.0 > 0.0).unwrap_or(false), "{name} has no btc price");
         }
+    }
+
+    #[test]
+    fn a_refused_price_source_keeps_its_last_reading() {
+        use std::cell::Cell;
+        let (calls, up) = (Cell::new(0), Cell::new(true));
+        let fetch = |src: &str| -> anyhow::Result<Prices> {
+            calls.set(calls.get() + 1);
+            if src == "coingecko" && !up.get() {
+                anyhow::bail!("status code 429");
+            }
+            Ok(HashMap::from([("btc".to_string(), (if src == "coingecko" { 2.0 } else { 1.0 }, false))]))
+        };
+        let ago = |secs| Instant::now().checked_sub(Duration::from_secs(secs));
+        let mut b = PriceBook::default();
+        assert_eq!(b.price("coingecko", &fetch).unwrap().0, "coingecko");
+        b.price("coingecko", &fetch);
+        assert_eq!(calls.get(), 1, "a fresh reading is not asked again");
+        // Five minutes later the source refuses: its last reading stays, and it is not asked again at once.
+        up.set(false);
+        let Some(t) = ago(400) else { return };
+        b.good.get_mut("coingecko").unwrap().0 = t;
+        assert_eq!(b.price("coingecko", &fetch).unwrap().0, "coingecko");
+        assert_eq!(b.price("coingecko", &fetch).unwrap().0, "coingecko");
+        assert_eq!(calls.get(), 2);
+        // Nothing to show from the source: Orkoswap, until the source answers again a minute later.
+        b.good.clear();
+        assert_eq!(b.price("coingecko", &fetch).unwrap().0, "orkoswap");
+        up.set(true);
+        b.failed.insert("coingecko", t);
+        assert_eq!(b.price("coingecko", &fetch).unwrap().0, "coingecko");
     }
 
     #[test]

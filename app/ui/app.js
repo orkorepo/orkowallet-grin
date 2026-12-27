@@ -25,6 +25,12 @@ function show(screen) {
 // Compact layout (<= 1140px): bottom tabs switch between the wallet, the Tor card and the node panel.
 const PHONE = matchMedia('(max-width: 1140px)'); // compact layout: a small desktop window, a tablet or a phone
 if (/Android|iPhone|iPad/i.test(navigator.userAgent)) document.documentElement.dataset.platform = "mobile"; // no window buttons there
+/** Android: room taken by the status bar, the navigation bar and the camera cutout, in CSS pixels. Called by the app on every change. */
+window.orkoInsets = (top, right, bottom, left) => {
+  window.orkoInsets.now = { top, right, bottom, left };
+  for (const [k, v] of [['t', top], ['r', right], ['b', bottom], ['l', left]]) document.documentElement.style.setProperty(`--sys-${k}`, `${v}px`);
+};
+try { if (window.OrkoAndroid?.insets) window.orkoInsets(...JSON.parse(window.OrkoAndroid.insets())); } catch { /* not on Android */ }
 /** Tell the Rust side which language the interface uses (tray menu and desktop notifications are worded there). */
 function reportLang() { invoke("ui_lang", { lang: I18N.lang }).catch(() => {}); }
 function setMobileTab(tab) {
@@ -41,6 +47,7 @@ let winOff = false;
 try {
   window.__TAURI__.event.listen('win-visible', (e) => {
     winOff = !e.payload;
+    if (!winOff) { tickTimes(); pollNode(); }
     if (!winOff && state.open && !locked) { refresh(); pollTor(); pollScan(); }
   });
 } catch { /* no event bus (browser preview, phone) */ }
@@ -96,13 +103,19 @@ function scrollArea() {
 }
 let fabRaf = 0;
 function syncScrollFab() {
-  cancelAnimationFrame(fabRaf);
+  if (fabRaf) return; // one check per frame is enough
   fabRaf = requestAnimationFrame(() => {
+    fabRaf = 0;
     const fab = $('scroll-fab'), a = scrollArea();
     const room = a ? a.scrollHeight - a.clientHeight : 0;
-    if (!a || room < 80 || document.querySelector('dialog[open]') || !$('lockscreen').hidden) { fab.hidden = true; return; }
+    if (!a || room < 80 || document.querySelector('dialog[open]') || !$('lockscreen').hidden) {
+      // Write only a real change: the observer below sees every write of `hidden`, also of the same value,
+      // and would call this again on the next frame, for ever.
+      if (!fab.hidden) fab.hidden = true;
+      return;
+    }
     const atEnd = a.scrollTop >= room - 24;
-    fab.hidden = false;
+    if (fab.hidden) fab.hidden = false;
     fab.dataset.dir = atEnd ? 'up' : 'down';
     const label = atEnd ? t('Başa dön') : t('Aşağı kaydır');
     if (fab.getAttribute('aria-label') !== label) { fab.setAttribute('aria-label', label); fab.title = label; }
@@ -772,7 +785,7 @@ async function refreshPrice(force) {
   const p = state.price;
   if (!p) { chip.hidden = true; return null; }
   const v = p.currency === 'btc' ? p.price.toFixed(8) : p.price.toFixed(p.price < 1 ? 4 : 2);
-  chip.replaceChildren(document.createTextNode('1 ツ = '), el('b', '', v), document.createTextNode(` ${p.currency.toUpperCase()}`));
+  chip.replaceChildren(el('span', 'price-pre', '1 ツ ='), el('b', '', v), document.createTextNode(` ${p.currency.toUpperCase()}`));
   const wanted = PRICE_SRC[state.status.settings.price_source] || 'Orkoswap';
   const warn = p.fallback ? t('{src} kaynağına ulaşılamadı; Orkoswap fiyatı gösteriliyor.', { src: wanted }) : '';
   if (warn) chip.append(el('span', 'price-warn', '⚠'));
@@ -783,7 +796,7 @@ async function refreshPrice(force) {
   chip.hidden = false;
   return p;
 }
-setInterval(() => { if (!document.hidden) refreshPrice(); }, 5 * 60000);
+setInterval(() => { if (!document.hidden && !winOff) refreshPrice(); }, 5 * 60000);
 $('price-chip').addEventListener('click', () => openDialog('settings:general'));
 // "≈ 0.0012 BTC" under the spendable balance, when turned on in Settings.
 async function paintPrice() {
@@ -1577,7 +1590,10 @@ function tickTimes() {
     if (e.textContent !== v) e.textContent = v;
   });
 }
-setInterval(() => { if (!document.hidden) tickTimes(); }, 1000);
+setInterval(() => { if (!document.hidden && !winOff) tickTimes(); }, 1000);
+// The "alive" rings rest while another window is in front (see html.idle in style.css).
+window.addEventListener('blur', () => document.documentElement.classList.add('idle'));
+window.addEventListener('focus', () => document.documentElement.classList.remove('idle'));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickTimes(); });
 
 /** Keep `ul` equal to `items` by touching only what changed (rows keep identity, so nothing jumps).
@@ -1731,21 +1747,25 @@ async function pollNode() {
   if (!integrated) updatePool();
   // Polls fast only while a built-in node is syncing; slowly for a remote node or a hidden window.
   clearTimeout(nodeTimer);
-  nodeTimer = setTimeout(pollNode, document.hidden ? 20000 : integrated ? 3000 : 10000);
+  nodeTimer = setTimeout(pollNode, document.hidden || winOff ? 20000 : integrated ? 3000 : 10000);
 }
 
 let nodeTimer;
 let poolAt = 0;
 /** Hide list rows that do not fit the card: the left panel never scrolls. */
-function fitList(ul) {
+function fitList(ul, force) {
   const items = [...ul.children];
-  items.forEach((li) => { li.hidden = false; });
   const max = ul.clientHeight;
+  // Same rows in the same space: the result is the same, so skip the measuring.
+  const sig = `${max}|${items.map((li) => li.dataset.k || '').join()}`;
+  if (!force && max && ul.fitSig === sig) return;
+  ul.fitSig = max ? sig : '';
+  items.forEach((li) => { li.hidden = false; });
   if (!max) return;
   items.forEach((li) => { if (li.offsetTop + li.offsetHeight > max + 1) li.hidden = true; });
 }
 /** Re-fit the left panel lists when the window size changes (rows that do not fit are hidden). */
-function fitAll() { fitList($('nb-peers')); fitList($('nb-blocks')); fitList($('nb-pool')); }
+function fitAll() { ['nb-peers', 'nb-blocks', 'nb-pool'].forEach((id) => fitList($(id), true)); }
 window.addEventListener('resize', fitAll);
 
 async function updatePool() {

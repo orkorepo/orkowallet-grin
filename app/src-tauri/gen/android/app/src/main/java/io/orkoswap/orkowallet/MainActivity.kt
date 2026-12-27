@@ -12,12 +12,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.webkit.JavascriptInterface
+import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 
@@ -29,6 +32,8 @@ class MainActivity : TauriActivity() {
   private var svcClose = "Close wallet"
   private var web: WebView? = null
   private var quitting = false
+  /** System bars and camera cutout as [top, right, bottom, left] in CSS pixels; the page keeps its controls clear of them. */
+  @Volatile private var insets = "[0,0,0,0]"
   private val bio by lazy { BioLock(this) }
 
   /** Answer a fingerprint request in the page: window.orkoBio(reqId, {ok, secret}). */
@@ -41,6 +46,7 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     current = WeakReference(this)
+    watchInsets()
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         if (keepAlive) {
@@ -51,6 +57,20 @@ class MainActivity : TauriActivity() {
         }
       }
     })
+  }
+
+  /**
+   * The app draws edge to edge, but many WebView versions do not tell the page about the status and
+   * navigation bars, so measure them here and pass them on: window.orkoInsets(top, right, bottom, left).
+   */
+  private fun watchInsets() {
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { _, all ->
+      val i = all.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val d = resources.displayMetrics.density
+      insets = "[${i.top / d},${i.right / d},${i.bottom / d},${i.left / d}]"
+      web?.evaluateJavascript("window.orkoInsets && window.orkoInsets(...$insets)", null)
+      all // not consumed: the WebView still gets them (keyboard)
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -88,6 +108,10 @@ class MainActivity : TauriActivity() {
 
   /** Called from the page (window.OrkoAndroid) when a wallet is opened or closed. */
   inner class Bridge {
+    /** The current insets, for a page that has just loaded. */
+    @JavascriptInterface
+    fun insets(): String = insets
+
     @JavascriptInterface
     fun serviceOn(title: String, text: String) {
       runOnUiThread { startKeepAlive(title, text) }

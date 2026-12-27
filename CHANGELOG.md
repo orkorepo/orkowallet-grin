@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4 – 2026-12-27 · Lighter and tidier
+
+- **Much lighter while it is open.** The interface used to check its scroll button on every frame; it now rests when nothing changes. In our measurement of the idle page, main-thread work went from about 24 ms to under 1 ms per second
+- **Fewer requests to public nodes.** The node panel asks only for what is new: two small requests while the tip is the same (it was 14 every 15 seconds), and just the new headers after a block. With the window minimised or in the tray it asks less often still, and is fresh again as soon as you open it
+- **Lighter built-in node.** Node statistics, which walk the chain folder, are taken half as often; the node panel measures its lists only when they change, and its animations rest while another window is in front
+- **Steadier CoinGecko and CoinMarketCap prices.** The wallet asks one request at a time and keeps to the services' request limits. If a source is busy, its last price (up to an hour old) stays on screen and the source is asked again after a minute
+- **Top bar on small screens.** Settings and the window buttons always stay fully visible; on narrow screens the price takes the shorter form
+- **Android: room for the system bars.** The top bar, bottom tabs, windows and lock screen keep clear of the status bar, the navigation buttons and the camera cutout, in portrait and landscape
+
 ## 0.3.3 – 2026-12-10 · Easier everyday use
 
 - **A summary before every payment.** "Send" now first shows the recipient (with the name from the address book), the method, the amount, the network fee worked out by the wallet, the total that leaves the wallet and its approximate BTC/USDT value. Nothing is sent before "Confirm and send"; "Back" returns to the form
