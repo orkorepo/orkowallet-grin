@@ -202,6 +202,10 @@ The default is the black-and-yellow Grin look. Prefer the blue Orko colours? Pic
 |---|---|
 | ![Send: recipient, amount, network fee and total before confirming](docs/screenshots/send-confirm.png) | ![Run your own node: sync from the network or quick start from a snapshot, and the folder for the chain data](docs/screenshots/node-start.png) |
 
+| The node panel: click a title to fold it, scroll in a small window |
+|---|
+| ![The wallet with its own node: header, block, data and peers in the left panel](docs/screenshots/node-panel.png) |
+
 | Watch-only wallets | The wallet list |
 |---|---|
 | ![A watch-only wallet: balance, approximate value and incoming coins, with a note that it cannot spend](docs/screenshots/watch-only.png) | ![The wallet list with a watched wallet and the tiles to add one](docs/screenshots/wallets-dark.png) |
